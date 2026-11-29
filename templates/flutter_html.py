@@ -89,8 +89,8 @@ PAGE = r"""<!DOCTYPE html>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
 <style>
-:root{--bg:#0b1020;--panel:#121933;--panel2:#18213f;--line:#26315a;--text:#e6e9f5;--muted:#8d97bd;--accent:#4fb3ff;
---teal:#2dd4bf;--violet:#a78bfa;--amber:#fbbf24;--red:#f87171;--green:#4ade80;--r:10px}
+:root{--bg:#f5f4ef;--panel:#ffffff;--panel2:#f0eee6;--line:#e0dcd0;--text:#1f1e1b;--muted:#6b6860;--accent:#d97757;
+--teal:#0f766e;--violet:#7c3aed;--amber:#b45309;--red:#dc2626;--green:#15803d;--r:10px}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 Inter,system-ui,sans-serif}
 code,.mono{font-family:'Fira Code',monospace;font-size:12.5px}
 .layout{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
@@ -115,14 +115,25 @@ tr:last-child td{border-bottom:0}
 .feat-b{display:none;padding:0 16px 16px;border-top:1px solid var(--line)}.feat.open .feat-b{display:block}
 .cols{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}.col h4{margin:0 0 6px;font-size:12px;color:var(--muted);font-weight:500}
 .col div{font-size:13px;padding:3px 0}
-.diagram{background:#0f152b;border:1px solid var(--line);border-radius:var(--r);padding:14px;overflow:auto;margin:10px 0}
+.diagram{position:relative;background:#fbfaf6;border:1px solid var(--line);border-radius:var(--r);padding:14px;overflow:auto;margin:10px 0}
+.diagram svg{max-width:100%;height:auto}
+.diagram.wide{width:calc(100vw - 298px);height:calc(100vh - 96px);max-width:none}
+.diagram.wide svg{width:100%!important;height:auto!important;max-width:none!important;max-height:none!important}
+.diagram .fs-btn{all:unset;position:absolute;top:8px;right:8px;z-index:2;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:15px;line-height:1;cursor:pointer;opacity:.65}
+.diagram .fs-btn:hover{opacity:1;border-color:var(--accent);color:var(--text)}
 .btn{all:unset;cursor:pointer;font-size:12px;padding:5px 11px;border-radius:7px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
 .btn:hover{border-color:var(--accent)}
 .find{border-left:3px solid var(--line);background:var(--panel);padding:10px 14px;margin-bottom:10px;border-radius:0 8px 8px 0}
 .find.critical{border-color:var(--red)}.find.warning{border-color:var(--amber)}.find.info{border-color:var(--accent)}
 .find b{display:block}.search{all:unset;box-sizing:border-box;width:100%;max-width:360px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);margin:6px 0 14px}
-pre{background:#0f152b;border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;font-family:'Fira Code',monospace;font-size:12px}
-.toast{position:fixed;bottom:20px;right:20px;background:var(--accent);color:#04121f;padding:8px 14px;border-radius:8px;display:none}
+pre{background:#f5f4ef;border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;font-family:'Fira Code',monospace;font-size:12px}
+.toast{position:fixed;bottom:20px;right:20px;background:var(--accent);color:#ffffff;padding:8px 14px;border-radius:8px;display:none}
+#fs{position:fixed;inset:0;z-index:1000;background:rgba(31,30,27,.97);display:none;padding:22px;box-sizing:border-box}
+#fs.on{display:flex;flex-direction:column}
+#fs .fs-bar{display:flex;justify-content:space-between;align-items:center;color:#fff;margin-bottom:12px;font-size:13px;gap:12px}
+#fs .fs-body{flex:1;min-height:0;background:#fbfaf6;border-radius:10px;padding:18px;overflow:auto;display:flex;align-items:flex-start;justify-content:center}
+#fs .fs-body svg{max-width:none!important;width:auto!important;height:auto!important}
+@media(max-width:900px){.diagram.wide{width:calc(100vw - 68px)}}
 @media(max-width:900px){.layout{grid-template-columns:1fr}aside{position:static;height:auto}.cols{grid-template-columns:1fr 1fr}}
 </style>
 </head>
@@ -134,16 +145,25 @@ pre{background:#0f152b;border:1px solid var(--line);border-radius:8px;padding:12
 </aside>
 <main id="main"></main>
 </div>
+<div id="fs"><div class="fs-bar"><span id="fs-title">Diagram</span><button class="btn" onclick="fsClose()">Close ✕</button></div><div class="fs-body" id="fs-body"></div></div>
 <div class="toast" id="toast">Copied</div>
 <script>
 const D = __DATA__;
-mermaid.initialize({startOnLoad:false, theme:'dark', securityLevel:'loose', flowchart:{curve:'basis', htmlLabels:true}});
+mermaid.initialize({startOnLoad:false, theme:'base', themeVariables:{fontFamily:'Inter, system-ui, sans-serif', fontSize:'13px', background:'#f5f4ef', primaryColor:'#ffffff', primaryBorderColor:'#c9c3b5', primaryTextColor:'#1f1e1b', secondaryColor:'#f0eee6', tertiaryColor:'#fbfaf6', mainBkg:'#ffffff', nodeBorder:'#c9c3b5', nodeTextColor:'#1f1e1b', textColor:'#1f1e1b', titleColor:'#1f1e1b', clusterBkg:'#efece3', clusterBorder:'#d8d2c4', lineColor:'#7c7666', edgeLabelBackground:'#f5f4ef'}, securityLevel:'loose', flowchart:{curve:'basis', htmlLabels:true}});
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const chips = (arr, cls='') => (arr||[]).map(x => `<span class="chip ${cls}">${esc(x)}</span>`).join('') || '<span class="muted">—</span>';
 const mid = s => 'n_' + String(s).replace(/[^A-Za-z0-9_]/g, '_');
 const mlabel = s => String(s).replace(/["<>{}]/g, ' ');
 function toast(t){const e=document.getElementById('toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',1400)}
 function copy(t){navigator.clipboard.writeText(t).then(()=>toast('Copied'))}
+function fsOpen(el){
+  const svg = el.querySelector('svg'); if(!svg) return;
+  document.getElementById('fs-title').textContent = (el.dataset.kind ? el.dataset.kind[0].toUpperCase()+el.dataset.kind.slice(1) : 'Diagram');
+  document.getElementById('fs-body').innerHTML = svg.outerHTML;
+  document.getElementById('fs').classList.add('on');
+}
+function fsClose(){ document.getElementById('fs').classList.remove('on'); document.getElementById('fs-body').innerHTML = ''; }
+document.addEventListener('keydown', e => { if(e.key === 'Escape') fsClose(); });
 
 const sb = D.backend.supabase, fb = D.backend.firebase;
 const comps = {};
@@ -183,37 +203,56 @@ function featureDiagram(f){
     byG[g].forEach(n => { const c = comps[n], [a,b] = shape[c.layer]; lines.push(`  ${mid(n)}${a}"${mlabel(n)}${c.feature!==f.id?' ↗':''}"${b}`) }); lines.push('end') });
   if(back.size){ lines.push('subgraph Backend'); back.forEach((c,k) => lines.push(`  ${mid(k)}[("${KIND_LABEL[c.kind]||c.kind}: ${mlabel(c.target)}")]`)); lines.push('end') }
   edges.forEach(e => lines.push('  '+e));
-  lines.push('classDef default fill:#18213f,stroke:#3a4a80,color:#e6e9f5');
+  lines.push('classDef default fill:#ffffff,stroke:#c9c3b5,color:#1f1e1b');
   return lines.join('\n');
 }
+const BUCKET = {table:'Firebase', collection:'Firebase', rtdb:'Firebase', messaging:'Firebase',
+  cloudFunction:'Firebase', storage:'Storage', rpc:'Supabase', edgeFunction:'Supabase',
+  auth:'Auth', rest:'REST API', realtime:'Realtime'};
 function overviewDiagram(){
-  const lines = ['flowchart LR'], back = new Map(), edges = new Set();
   const fs = D.features.filter(f => f.screens.length || f.state.length || f.repositories.length || Object.keys(f.backend).length);
   if(!fs.length) return null;
-  lines.push('subgraph App');
-  fs.forEach(f => lines.push(`  ${mid('f_'+f.id)}(["${mlabel(f.name)}<br/><small>${f.screens.length} screens</small>"])`));
+  const score = f => f.screens.length + f.state.length + f.repositories.length;
+  const sorted = [...fs].sort((a,b) => score(b) - score(a));
+  const MAX = 12, shown = sorted.slice(0, MAX), hidden = sorted.slice(MAX);
+  const bucketOf = f => [...new Set(Object.keys(f.backend).map(k => BUCKET[k] || k))];
+  const bslug = b => 'b_' + b.replace(/[^A-Za-z0-9_]/g, '_');
+  const used = new Set(); fs.forEach(f => bucketOf(f).forEach(b => used.add(b)));
+  const lines = ['%%{init: {"flowchart": {"nodeSpacing": 45, "rankSpacing": 110, "curve": "basis"}}}%%', 'flowchart LR'];
+  lines.push('subgraph App["App"]');
+  shown.forEach(f => lines.push(`  ${mid('f_'+f.id)}(["${mlabel(f.name)}<br/><small>${f.screens.length} screens</small>"])`));
+  if(hidden.length) lines.push(`  more(["＋ ${hidden.length} more…"])`);
   lines.push('end');
-  fs.forEach(f => Object.entries(f.backend).forEach(([k, arr]) => arr.slice(0, 12).forEach(t => {
-    if(k==='auth'){ t='Auth'; } const key = k+':'+t; back.set(key, [k,t]); edges.add(mid('f_'+f.id)+' --> '+mid(key)); })));
-  const nav = new Set(); D.screens.forEach(s => (s.navigatesTo||[]).forEach(t => { const a=comps[s.name]?.feature, b=comps[t]?.feature; if(a&&b&&a!==b) nav.add(mid('f_'+a)+' -.-> '+mid('f_'+b)) }));
-  const title = sb && sb.present ? 'Supabase' : (fb && fb.present ? 'Firebase' : 'Backend');
-  const grp = {}; back.forEach(([k,t], key) => (grp[k==='rest'?'REST API':title] ||= []).push([k,t,key]));
-  Object.entries(grp).forEach(([g, arr], gi) => { lines.push(`subgraph bg${gi}["${g}"]`); arr.forEach(([k,t,key]) => lines.push(`  ${mid(key)}[("${KIND_LABEL[k]||k}: ${mlabel(t)}")]`)); lines.push('end') });
-  edges.forEach(e => lines.push('  '+e)); nav.forEach(e => lines.push('  '+e));
-  lines.push('classDef default fill:#18213f,stroke:#3a4a80,color:#e6e9f5');
+  lines.push('subgraph Backend["Backend"]');
+  [...used].sort().forEach(b => lines.push(`  ${bslug(b)}[("${mlabel(b)}")]`));
+  lines.push('end');
+  const edges = new Set();
+  shown.forEach(f => bucketOf(f).forEach(b => edges.add(`${mid('f_'+f.id)} --> ${bslug(b)}`)));
+  if(hidden.length){ const hb = new Set(); hidden.forEach(f => bucketOf(f).forEach(b => hb.add(b))); hb.forEach(b => edges.add(`more --> ${bslug(b)}`)); }
+  edges.forEach(e => lines.push('  ' + e));
+  lines.push('classDef default fill:#ffffff,stroke:#c9c3b5,color:#1f1e1b');
   return lines.join('\n');
 }
 function navDiagram(){
   const lines = ['flowchart LR']; let any = false;
   D.screens.forEach(s => { lines.push(`  ${mid(s.name)}(["${mlabel(s.name)}${s.routes.length?'<br/><small>'+mlabel(s.routes[0])+'</small>':''}"])`); });
   D.screens.forEach(s => (s.navigatesTo||[]).forEach(t => { any = true; lines.push(`  ${mid(s.name)} --> ${mid(t)}`) }));
-  lines.push('classDef default fill:#18213f,stroke:#3a4a80,color:#e6e9f5');
+  lines.push('classDef default fill:#ffffff,stroke:#c9c3b5,color:#1f1e1b');
   return D.screens.length ? lines.join('\n') : null;
 }
 let mcount = 0;
 async function renderMermaid(el, code){
   if(!code){ el.innerHTML = '<span class="muted">Nothing to draw yet.</span>'; return; }
-  try { const {svg} = await mermaid.render('m'+(mcount++), code); el.innerHTML = svg; }
+  try {
+    const {svg} = await mermaid.render('m'+(mcount++), code);
+    el.innerHTML = svg;
+    const b = document.createElement('button');
+    b.className = 'fs-btn'; b.type = 'button'; b.title = 'Full screen'; b.setAttribute('aria-label','Full screen'); b.textContent = '⛶';
+    b.onclick = e => { e.stopPropagation(); fsOpen(el); };
+    el.appendChild(b);
+    el.style.cursor = 'zoom-in';
+    el.onclick = () => fsOpen(el);
+  }
   catch(e){ el.innerHTML = '<pre>'+esc(code)+'</pre>'; }
 }
 function aiPrompt(f){
@@ -259,7 +298,7 @@ function build(){
   <div class="cards">${[['features',S.features],['screens',S.screens],['state holders',S.stateHolders],['providers',S.providers],['repositories',S.repositories],['routes',S.routes],['backend calls',S.backendCalls],['Dart files',S.dartFiles],['lines of code',S.loc]].map(([l,v])=>`<div class="card"><b>${v}</b><span>${l}</span></div>`).join('')}
   <div class="card" style="cursor:pointer" onclick="show('security')"><b style="color:${crit?'var(--red)':warn?'var(--amber)':'var(--green)'}">${crit} / ${warn}</b><span>critical / warnings</span></div></div>
   <h2>Stack</h2><table>${stackRows}</table>
-  <h2>Features → backend</h2><div class="diagram lazy" data-kind="overview"></div></section>`;
+  <h2>Features → backend</h2><div class="diagram lazy wide" data-kind="overview"></div></section>`;
 
   h += `<section class="tab" id="t_features"><h1>Features</h1><div class="muted">Click a feature to see its layers, its flow diagram and an AI review prompt. ↗ marks a piece that lives in another feature.</div><input class="search" placeholder="Filter features…" oninput="document.querySelectorAll('.feat').forEach(f=>f.style.display=f.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')">`;
   D.features.forEach((f,i) => {
