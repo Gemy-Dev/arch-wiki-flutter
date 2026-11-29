@@ -1,8 +1,10 @@
 # arch-wiki 🏛️
 
+> 🇪🇬 **[الدليل الكامل بالعربي ← README_AR.md](README_AR.md)**
+
 > **Framework-agnostic architecture documentation skill** — Automatically sync your API modules, endpoints, Docker topology, SQL queries, permissions, and Swagger spec into a beautiful interactive HTML dashboard.
 
-[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/ahmedemad3/arch-wiki/releases)
+[![Version](https://img.shields.io/badge/version-1.2.0-blue.svg)](https://github.com/ahmedemad3/arch-wiki/releases)
 [![Works with Antigravity](https://img.shields.io/badge/Antigravity-✓-blue)](#setup-in-antigravity)
 [![Works with Claude Code](https://img.shields.io/badge/Claude_Code-✓-orange)](#setup-in-claude-code--cursor)
 [![Works with Cursor](https://img.shields.io/badge/Cursor-✓-purple)](#setup-in-claude-code--cursor)
@@ -19,7 +21,7 @@ Flutter apps are detected automatically (`pubspec.yaml`). Works with any state m
 Supabase, Firebase or REST backends. Output: `ARCHITECTURE.md` (AI context), `architecture.json`
 and an interactive `architecture.html` (features, per-feature flow diagrams, navigation map, state,
 data layer, Supabase tables/RLS/RPC/Edge Functions, Firestore rules/Cloud Functions, security review).
-See [`README_FLUTTER_AR.md`](README_FLUTTER_AR.md) (Arabic) and the *Flutter mode* section of `SKILL.md`.
+See [`README_AR.md`](README_AR.md) (full Arabic guide / الدليل بالعربي) and the *Flutter mode* section of `SKILL.md`.
 
 ```bash
 python docs/architecture/build_html.py --sync      # Flutter mode is picked automatically
@@ -456,4 +458,3 @@ To extend or adapt this skill:
 ---
 
 *Built with ❤️ for developers who want their architecture docs to stay alive.*
-# arch-wiki-flutter
