@@ -1,0 +1,19 @@
+name: clinic_booking
+version: 0.3.0
+environment:
+  sdk: ^3.4.0
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.5.1
+  riverpod_annotation: ^2.3.5
+  firebase_core: ^3.0.0
+  cloud_firestore: ^5.0.0
+  firebase_auth: ^5.0.0
+  cloud_functions: ^5.0.0
+  firebase_messaging: ^15.0.0
+  auto_route: ^8.0.0
+  shared_preferences: ^2.2.0
+dev_dependencies:
+  riverpod_generator: ^2.4.0
+  auto_route_generator: ^8.0.0
