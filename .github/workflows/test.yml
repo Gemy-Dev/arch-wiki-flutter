@@ -62,6 +62,17 @@ jobs:
           cd templates/dart_ast_analyzer
           dart pub get
           dart analyze
+          dart run bin/dart_ast_analyzer.dart ../../tests/fixtures/flutter_navigator_ast/navigation.dart > /tmp/flutter-navigation-ast.json
+          python - <<'PY'
+          import json
+          data = next(iter(json.load(open("/tmp/flutter-navigation-ast.json")).values()))
+          calls = data["navigation"]
+          assert any(call["method"] == "push" and any(
+              item["name"].startswith("DownloadsPage") for item in call["destinationConstructors"]
+          ) for call in calls), calls
+          assert any(call["method"] == "pushNamed" and call["arguments"][0] == "'/downloads'"
+                     for call in calls), calls
+          PY
           cd ../..
       - name: Clone real Flutter project
         run: git clone --depth 1 --branch "${{ matrix.ref }}" "https://github.com/${{ matrix.repository }}.git" /tmp/flutter-project
