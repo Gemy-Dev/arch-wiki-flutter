@@ -1269,7 +1269,7 @@ def scan_flutter(root, project_root=None):
                 finding('critical', 'Supabase service_role key inside the app',
                         'This key bypasses every RLS policy. Anyone can extract it from the APK/IPA. Move the '
                         'privileged work to an Edge Function and rotate the key now.', fi['path'])
-        if re.search(r'sk_live_[\w]{10,}', fi['src']):
+        if re.search(r'\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}\b', fi['src']):
             finding('critical', 'Stripe secret key inside the app', 'Secret keys must live on the server only.', fi['path'])
         for m in re.finditer(r'(?:api[_-]?key|secret|password)\s*[:=]\s*[\'"]([^\'"\s]{16,})[\'"]', fi['nc'], re.I):
             if 'anonKey' in fi['nc'][max(0, m.start() - 20):m.start() + 20] or 'firebase_options' in fi['path']:
