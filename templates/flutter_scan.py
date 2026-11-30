@@ -414,10 +414,32 @@ def scan_calls(nc, st, has):
 
         for m in re.finditer(r'httpsCallable(?:FromUrl)?\(\s*[\'"]([^\'"]+)', nc):
             add('cloudFunction', m.group(1), [], m.start())
-        for m in re.finditer(r'(FirebaseStorage[\w\.\(\)]*|storage[\w\.\(\)]*)\.ref\(\s*[\'"]?([^\'")]*)', nc):
-            add('storage', m.group(2) or '/', [], m.start())
-        for m in re.finditer(r'FirebaseDatabase[\w\.\(\)]*\.ref\(\s*[\'"]([^\'"]*)', nc):
-            add('rtdb', m.group(1) or '/', [], m.start())
+        storage_ref_re = re.compile(
+            r'(FirebaseStorage[\w\.\(\)]*|storage[\w\.\(\)]*)\.ref\(\s*(?:([\'"])([^\'"]*)\2)?\s*\)')
+        for m in storage_ref_re.finditer(nc):
+            chain = _chain(st, nc, m.end())
+            segments = [m.group(3)] if m.group(3) else []
+            for child in re.finditer(r'\.child\(\s*(?:([\'"])([^\'"]+)\1|([A-Za-z_]\w*))\s*\)', chain):
+                segment = child.group(2) or '{id}'
+                segment = re.sub(r'\$\{?\w+\}?', '{id}', segment)
+                segments.append(segment.strip('/'))
+            path = '/'.join(part for part in segments if part) or '/'
+            ops = _ops(chain, ['putFile', 'putData', 'putString', 'getDownloadURL', 'getMetadata',
+                               'delete', 'listAll', 'list', 'writeToFile'])
+            add('storage', path, ops, m.start())
+        database_ref_re = re.compile(
+            r'(FirebaseDatabase[\w\.\(\)]*)\.ref\(\s*(?:([\'"])([^\'"]*)\2)?\s*\)')
+        for m in database_ref_re.finditer(nc):
+            chain = _chain(st, nc, m.end())
+            segments = [m.group(3)] if m.group(3) else []
+            for child in re.finditer(r'\.child\(\s*(?:([\'"])([^\'"]+)\1|([A-Za-z_]\w*))\s*\)', chain):
+                segment = child.group(2) or '{id}'
+                segment = re.sub(r'\$\{?\w+\}?', '{id}', segment)
+                segments.append(segment.strip('/'))
+            path = '/'.join(part for part in segments if part) or '/'
+            ops = _ops(chain, ['set', 'update', 'remove', 'get', 'once', 'onValue', 'onChildAdded',
+                               'onChildChanged', 'onChildRemoved', 'onChildMoved', 'onDisconnect'])
+            add('rtdb', path, ops, m.start())
         for m in re.finditer(r'\.(signInWithEmailAndPassword|createUserWithEmailAndPassword|signInWithCredential|'
                              r'signInWithPhoneNumber|verifyPhoneNumber|signInAnonymously|sendPasswordResetEmail|'
                              r'signInWithProvider|signInWithPopup|authStateChanges)\(', nc):
