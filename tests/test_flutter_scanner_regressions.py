@@ -928,3 +928,15 @@ def test_generated_riverpod_function_provider_links_consuming_screen(tmp_path):
     result = flutter_scan.scan_flutter(str(tmp_path))
     screen = next(item for item in result["screens"] if item["name"] == "TodoScreen")
     assert "TodoCubit" in screen["diDependencies"]
+
+
+def test_page_route_builder_page_builder_detects_nested_screen_navigation():
+    src = (
+        "Navigator.push(context, PageRouteBuilder<void>("
+        "pageBuilder: (_, animation, __) => FadeTransition("
+        "opacity: animation, child: RoomDetailScreen(room: room))));"
+    )
+    nc, _ = flutter_scan.strip_dart(src)
+
+    assert ('class', 'RoomDetailScreen', nc.index('PageRouteBuilder')) in \\
+        flutter_scan.scan_navigation(nc)
