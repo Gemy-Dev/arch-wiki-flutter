@@ -12,13 +12,47 @@ String _annotationName(Annotation annotation) => annotation.name.toSource();
 class _ConstructorCollector extends RecursiveAstVisitor<void> {
   final List<Map<String, Object?>> constructors = [];
 
+  void _recordCreation(String name, ArgumentList argumentList, AstNode node) {
+    final namedConstructorTargets = <String, List<Map<String, Object?>>>{};
+    for (final argument in argumentList.arguments) {
+      if (argument is NamedExpression) {
+        final collector = _ConstructorCollector();
+        argument.expression.accept(collector);
+        namedConstructorTargets[argument.name.label.name] = collector.constructors;
+      }
+    }
+    creations.add({
+      'name': name,
+      'arguments': argumentList.arguments.map((e) => e.toSource()).toList(),
+      'namedArguments': {
+        for (final argument in argumentList.arguments)
+          if (argument is NamedExpression)
+            argument.name.label.name: argument.expression.toSource(),
+      },
+      'namedConstructorTargets': namedConstructorTargets,
+      'offset': node.offset,
+      'line': _line(node.offset),
+      'source': node.toSource(),
+    });
+  }
+
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    _recordCreation(node.constructorName.type.toSource(), node.argumentList, node);
     constructors.add({
       'name': node.constructorName.type.toSource(),
       'offset': node.offset,
     });
     super.visitInstanceCreationExpression(node);
+  }
+
+  @override
+  void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
+    final functionName = node.function.toSource();
+    if (functionName.isNotEmpty && functionName[0].toUpperCase() == functionName[0]) {
+      _recordCreation(functionName, node.argumentList, node);
+    }
+    super.visitFunctionExpressionInvocation(node);
   }
 
   @override
@@ -135,6 +169,9 @@ class _Collector extends RecursiveAstVisitor<void> {
   void visitMethodInvocation(MethodInvocation node) {
     final method = node.methodName.name;
     final args = node.argumentList.arguments;
+    if (method.isNotEmpty && method[0].toUpperCase() == method[0]) {
+      _recordCreation(method, node.argumentList, node);
+    }
     final named = <String, String>{};
     for (final arg in args) {
       if (arg is NamedExpression) {
