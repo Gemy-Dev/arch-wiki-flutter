@@ -73,6 +73,29 @@ jobs:
           assert any(call["method"] == "pushNamed" and call["arguments"][0] == "'/downloads'"
                      for call in calls), calls
           PY
+          python - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path.cwd() / "templates"))
+          from flutter_scan import scan_flutter
+
+          fixture = Path.cwd() / "tests/fixtures/flutter_di_ast"
+          data = scan_flutter(str(fixture))
+          bindings = data["dependencyBindings"]
+          assert any(
+              b["framework"] == "get_it" and b["type"] == "MyRepository"
+              and b["implementation"] == "MyRepository" for b in bindings
+          ), bindings
+          assert any(
+              b["registration"] == "Provider" and b["type"] == "MyRepository"
+              and b["implementation"] == "MyRepository" for b in bindings
+          ), bindings
+          assert any(
+              b["registration"] == "BlocProvider" and b["type"] == "SampleCubit"
+              and b["implementation"] == "SampleCubit" for b in bindings
+          ), bindings
+          print("AST DI/provider fixture passed:", bindings)
+          PY
           cd ../..
       - name: Clone real Flutter project
         run: git clone --depth 1 --branch "${{ matrix.ref }}" "https://github.com/${{ matrix.repository }}.git" /tmp/flutter-project
