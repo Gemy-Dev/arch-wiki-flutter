@@ -878,25 +878,25 @@ def test_multi_bloc_provider_links_all_registered_dependencies_to_child_screen(t
 
 def test_provider_of_and_context_read_link_only_consuming_screen(tmp_path):
     (tmp_path / "pubspec.yaml").write_text(
-        "name: provider_consumption_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n  provider: ^6.0.0\\n",
+        "name: provider_consumption_app\ndependencies:\n  flutter:\n    sdk: flutter\n  provider: ^6.0.0\n",
         encoding="utf-8",
     )
     lib = tmp_path / "lib"; lib.mkdir()
     (lib / "repository_provider.dart").write_text(
-        "abstract class TodoRepository {}\\n"
-        "class TodoRepositoryImpl implements TodoRepository {}\\n"
-        "final todoRepositoryProvider = Provider<TodoRepository>(\\n"
-        "  create: (_) => TodoRepositoryImpl(),\\n"
-        ");\\n",
+        "abstract class TodoRepository {}\n"
+        "class TodoRepositoryImpl implements TodoRepository {}\n"
+        "final todoRepositoryProvider = Provider<TodoRepository>(\n"
+        "  create: (_) => TodoRepositoryImpl(),\n"
+        ");\n",
         encoding="utf-8",
     )
     (lib / "todo_screen.dart").write_text(
-        "import 'repository_provider.dart';\\n"
-        "class TodoScreen extends StatelessWidget {\\n"
-        "  void load(BuildContext context) { Provider.of<TodoRepository>(context); }\\n"
-        "  void refresh(BuildContext context) { context.read<TodoRepository>(); }\\n"
-        "}\\n"
-        "class OtherScreen extends StatelessWidget {}\\n",
+        "import 'repository_provider.dart';\n"
+        "class TodoScreen extends StatelessWidget {\n"
+        "  void load(BuildContext context) { Provider.of<TodoRepository>(context); }\n"
+        "  void refresh(BuildContext context) { context.read<TodoRepository>(); }\n"
+        "}\n"
+        "class OtherScreen extends StatelessWidget {}\n",
         encoding="utf-8",
     )
     result = flutter_scan.scan_flutter(str(tmp_path))
