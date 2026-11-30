@@ -20,6 +20,18 @@ class _ConstructorCollector extends RecursiveAstVisitor<void> {
     });
     super.visitInstanceCreationExpression(node);
   }
+  @override
+  void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
+    // With parse-only analysis, Dart may represent an unprefixed generic
+    // constructor-like call (e.g. PageRouteBuilder<T>(...)) as a function
+    // invocation. Preserve it for resolution against declared project classes.
+    constructors.add({
+      'name': node.function.toSource(),
+      'offset': node.offset,
+    });
+    super.visitFunctionExpressionInvocation(node);
+  }
+
 }
 
 class _Collector extends RecursiveAstVisitor<void> {
