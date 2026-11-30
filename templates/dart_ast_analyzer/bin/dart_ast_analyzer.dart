@@ -12,30 +12,6 @@ String _annotationName(Annotation annotation) => annotation.name.toSource();
 class _ConstructorCollector extends RecursiveAstVisitor<void> {
   final List<Map<String, Object?>> constructors = [];
 
-  void _recordCreation(String name, ArgumentList argumentList, AstNode node) {
-    final namedConstructorTargets = <String, List<Map<String, Object?>>>{};
-    for (final argument in argumentList.arguments) {
-      if (argument is NamedExpression) {
-        final collector = _ConstructorCollector();
-        argument.expression.accept(collector);
-        namedConstructorTargets[argument.name.label.name] = collector.constructors;
-      }
-    }
-    creations.add({
-      'name': name,
-      'arguments': argumentList.arguments.map((e) => e.toSource()).toList(),
-      'namedArguments': {
-        for (final argument in argumentList.arguments)
-          if (argument is NamedExpression)
-            argument.name.label.name: argument.expression.toSource(),
-      },
-      'namedConstructorTargets': namedConstructorTargets,
-      'offset': node.offset,
-      'line': _line(node.offset),
-      'source': node.toSource(),
-    });
-  }
-
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
     _recordCreation(node.constructorName.type.toSource(), node.argumentList, node);
@@ -44,15 +20,6 @@ class _ConstructorCollector extends RecursiveAstVisitor<void> {
       'offset': node.offset,
     });
     super.visitInstanceCreationExpression(node);
-  }
-
-  @override
-  void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
-    final functionName = node.function.toSource();
-    if (functionName.isNotEmpty && functionName[0].toUpperCase() == functionName[0]) {
-      _recordCreation(functionName, node.argumentList, node);
-    }
-    super.visitFunctionExpressionInvocation(node);
   }
 
   @override
@@ -104,6 +71,31 @@ class _Collector extends RecursiveAstVisitor<void> {
     return line;
   }
 
+
+  void _recordCreation(String name, ArgumentList argumentList, AstNode node) {
+    final namedConstructorTargets = <String, List<Map<String, Object?>>>{};
+    for (final argument in argumentList.arguments) {
+      if (argument is NamedExpression) {
+        final collector = _ConstructorCollector();
+        argument.expression.accept(collector);
+        namedConstructorTargets[argument.name.label.name] = collector.constructors;
+      }
+    }
+    creations.add({
+      'name': name,
+      'arguments': argumentList.arguments.map((e) => e.toSource()).toList(),
+      'namedArguments': {
+        for (final argument in argumentList.arguments)
+          if (argument is NamedExpression)
+            argument.name.label.name: argument.expression.toSource(),
+      },
+      'namedConstructorTargets': namedConstructorTargets,
+      'offset': node.offset,
+      'line': _line(node.offset),
+      'source': node.toSource(),
+    });
+  }
+
   @override
   void visitClassDeclaration(ClassDeclaration node) {
     classes.add({
@@ -141,28 +133,17 @@ class _Collector extends RecursiveAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    final namedConstructorTargets = <String, List<Map<String, Object?>>>{};
-    for (final argument in node.argumentList.arguments) {
-      if (argument is NamedExpression) {
-        final collector = _ConstructorCollector();
-        argument.expression.accept(collector);
-        namedConstructorTargets[argument.name.label.name] = collector.constructors;
-      }
-    }
-    creations.add({
-      'name': node.constructorName.type.toSource(),
-      'arguments': node.argumentList.arguments.map((e) => e.toSource()).toList(),
-      'namedArguments': {
-        for (final argument in node.argumentList.arguments)
-          if (argument is NamedExpression)
-            argument.name.label.name: argument.expression.toSource(),
-      },
-      'namedConstructorTargets': namedConstructorTargets,
-      'offset': node.offset,
-      'line': _line(node.offset),
-      'source': node.toSource(),
-    });
+    _recordCreation(node.constructorName.type.toSource(), node.argumentList, node);
     super.visitInstanceCreationExpression(node);
+  }
+
+  @override
+  void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
+    final functionName = node.function.toSource();
+    if (functionName.isNotEmpty && functionName[0].toUpperCase() == functionName[0]) {
+      _recordCreation(functionName, node.argumentList, node);
+    }
+    super.visitFunctionExpressionInvocation(node);
   }
 
   @override
