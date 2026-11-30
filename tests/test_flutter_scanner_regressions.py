@@ -175,7 +175,7 @@ def test_common_flutter_state_management_classes_are_classified(tmp_path):
 
 def test_firebase_storage_and_realtime_database_child_paths_are_resolved():
     src = (
-        "FirebaseStorage.instance.ref().child('avatars').child(userId).putFile(file);\\n"
+        "FirebaseStorage.instance.ref().child('avatars').child(userId).putFile(file);\n"
         "FirebaseDatabase.instance.ref().child('users').child(userId).set(data);"
     )
     nc, st = flutter_scan.strip_dart(src)
