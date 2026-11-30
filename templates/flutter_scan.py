@@ -683,7 +683,7 @@ def _run_dart_ast(root, paths):
                 return {}, 'regex-fallback', (setup.stderr or setup.stdout).strip()[-1200:]
         result = subprocess.run(
             [dart, 'run', 'bin/dart_ast_analyzer.dart', '--stdin'],
-            cwd=tool_dir, input='\\n'.join(os.path.abspath(p) for p in paths) + '\\n',
+            cwd=tool_dir, input='\n'.join(os.path.abspath(p) for p in paths) + '\n',
             capture_output=True, text=True, timeout=240
         )
         if result.returncode:
