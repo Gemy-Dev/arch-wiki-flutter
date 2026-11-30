@@ -1276,6 +1276,7 @@ def scan_flutter(root, project_root=None):
                 route_constants[cm.group(1) + '.' + const_match.group(1)] = const_match.group(2)
 
     for route in routes:
+        route['_pathExpression'] = route.get('path') or ''
         route_path = route.get('path') or ''
         for constant, value in route_constants.items():
             if route_path == constant:
@@ -1290,6 +1291,8 @@ def scan_flutter(root, project_root=None):
     for r in routes:
         if r.get('fullPath'):
             route_by_path.setdefault(r['fullPath'], r)
+        if r.get('_pathExpression'):
+            route_by_path.setdefault(r['_pathExpression'], r)
         if r.get('name'):
             route_by_name.setdefault(r['name'], r)
         if r.get('target') and r['target'] not in screen_names and r['target'] in symbols \
@@ -1319,7 +1322,7 @@ def scan_flutter(root, project_root=None):
         elif e['kind'] == 'constant':
             resolved = route_constants.get(e['to'], e['to'])
             path = resolved.split('?')[0]
-            r = route_by_path.get(path) or route_by_name.get(resolved)
+            r = route_by_path.get(e['to']) or route_by_path.get(path) or route_by_name.get(resolved)
         else:
             path = e['to'].split('?')[0]
             r = route_by_name.get(e['to']) if e['kind'] == 'name' else route_by_path.get(path)
@@ -1329,6 +1332,8 @@ def scan_flutter(root, project_root=None):
                         r = rr; break
             tgt = r.get('target') if r else None
         e['toScreen'] = tgt
+    for route in routes:
+        route.pop('_pathExpression', None)
     for s in screens:
         s['navigatesTo'] = sorted({e['toScreen'] for e in nav_edges if e['from'] == s['name'] and e.get('toScreen')
                                    and e['toScreen'] != s['name']})
