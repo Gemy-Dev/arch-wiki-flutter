@@ -278,3 +278,37 @@ def test_plain_bloc_state_and_event_classes_are_included_as_models(tmp_path):
     state_models = {model['name'] for model in data['models'] if model.get('stateClass')}
 
     assert state_models == {'CounterState', 'IncrementEvent'}
+
+
+def test_navigation_edges_are_attributed_to_the_screen_class(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: navigation_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "main.dart").write_text(
+        "final routes = {\\n"
+        "  '/details': (context) => const DetailsScreen(),\\n"
+        "  '/settings': (context) => const SettingsScreen(),\\n"
+        "};\\n"
+        "class HomeScreen extends StatelessWidget {\\n"
+        "  void open(BuildContext context) { Navigator.of(context).pushNamed('/details'); }\\n"
+        "}\\n"
+        "class DetailsScreen extends StatelessWidget {}\\n"
+        "class ProfileScreen extends StatelessWidget {\\n"
+        "  void open() { Get.toNamed('/settings'); }\\n"
+        "}\\n"
+        "class SettingsScreen extends StatelessWidget {}\\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    screens = {screen['name']: screen for screen in data['screens']}
+
+    assert screens['HomeScreen']['navigatesTo'] == ['DetailsScreen']
+    assert screens['ProfileScreen']['navigatesTo'] == ['SettingsScreen']
+    assert screens['DetailsScreen']['navigatesTo'] == []
