@@ -1371,17 +1371,17 @@ def scan_flutter(root, project_root=None):
             })
         # Multi-provider widgets own a providers list and a separate child.
         # Associate each nested registration with that explicit child screen.
-        multi_re = re.compile(r'\\b(MultiBlocProvider|MultiRepositoryProvider|MultiProvider)\\s*\\(')
+        multi_re = re.compile(r'\b(MultiBlocProvider|MultiRepositoryProvider|MultiProvider)\s*\(')
         nested_provider_re = re.compile(
-            r'\\b(BlocProvider|RepositoryProvider|Provider|ChangeNotifierProvider|'
-            r'ListenableProvider|ValueListenableProvider)\\s*(?:<([^>]+)>)?\\s*\\('
+            r'\b(BlocProvider|RepositoryProvider|Provider|ChangeNotifierProvider|'
+            r'ListenableProvider|ValueListenableProvider)\s*(?:<([^>]+)>)?\s*\('
         )
         for multi in multi_re.finditer(struct):
             multi_close = match_brace(struct, multi.end() - 1, '(', ')')
             multi_body = source[multi.start():multi_close + 1]
             multi_struct = struct[multi.start():multi_close + 1]
-            wrapped = sorted(set(re.findall(r'\\bchild\\s*:\\s*([A-Z]\\w*Screen)\\s*\\(', multi_body)))
-            provider_list = re.search(r'\\bproviders\\s*:\\s*\\[', multi_struct)
+            wrapped = sorted(set(re.findall(r'\bchild\s*:\s*([A-Z]\w*Screen)\s*\(', multi_body)))
+            provider_list = re.search(r'\bproviders\s*:\s*\[', multi_struct)
             if not provider_list:
                 continue
             list_open = multi.start() + provider_list.end() - 1
@@ -1389,7 +1389,7 @@ def scan_flutter(root, project_root=None):
             for nested in nested_provider_re.finditer(struct, list_open + 1, list_close):
                 nested_close = match_brace(struct, nested.end() - 1, '(', ')')
                 nested_body = source[nested.start():nested_close + 1]
-                created_nested = re.search(r'=>\\s*(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', nested_body)
+                created_nested = re.search(r'=>\s*(?:\w+\.)?([A-Z]\w*)\s*\(', nested_body)
                 implementation = created_nested.group(1) if created_nested else None
                 if not implementation and not nested.group(2):
                     continue
@@ -1398,7 +1398,7 @@ def scan_flutter(root, project_root=None):
                     'framework': framework, 'registration': nested.group(1),
                     'type': (nested.group(2) or '').strip(), 'implementation': implementation,
                     'wrappedScreens': wrapped, 'scope': multi.group(1),
-                    'file': fi['path'], 'line': fi['src'].count('\\n', 0, nested.start()) + 1,
+                    'file': fi['path'], 'line': fi['src'].count('\n', 0, nested.start()) + 1,
                     'feature': fi['feature']
                 })
         # GetIt service-locator registrations. Keep registration and concrete
