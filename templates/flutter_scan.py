@@ -582,7 +582,7 @@ def _scan_ast_firebase_calls(ast):
             path = '/{id}/'.join(path_parts)
             ops, _ = _ast_chain_operations(
                 invocations, source,
-                {'get', 'set', 'add', 'update', 'delete', 'snapshots'}, item.get('context'))
+                {'get', 'set', 'add', 'update', 'delete', 'snapshots'}, item.get('context')
             )
             calls.append({'kind': 'collection', 'target': path,
                           'ops': ops or ['ref'], 'pos': pos, 'group': method == 'collectionGroup'})
@@ -616,7 +616,7 @@ def _scan_ast_firebase_calls(ast):
             ops, _ = _ast_chain_operations(
                 invocations, source,
                 {'putFile', 'putData', 'putString', 'getDownloadURL', 'getMetadata',
-                 'delete', 'listAll', 'list', 'writeToFile'},
+                 'delete', 'listAll', 'list', 'writeToFile'}, item.get('context')
             )
             calls.append({'kind': 'storage', 'target': path, 'ops': ops, 'pos': pos})
 
@@ -627,7 +627,7 @@ def _scan_ast_firebase_calls(ast):
             ops, _ = _ast_chain_operations(
                 invocations, source,
                 {'set', 'update', 'remove', 'get', 'once', 'onValue', 'onChildAdded',
-                 'onChildChanged', 'onChildRemoved', 'onChildMoved', 'onDisconnect'},
+                 'onChildChanged', 'onChildRemoved', 'onChildMoved', 'onDisconnect'}, item.get('context')
             )
             calls.append({'kind': 'rtdb', 'target': path, 'ops': ops, 'pos': pos})
 
@@ -660,7 +660,7 @@ def _scan_ast_supabase_calls(ast):
             target in client_names or target.startswith('Supabase.instance.client')
         ):
             ops, filters = _ast_chain_operations(
-                invocations, source, {'select', 'insert', 'update', 'upsert', 'delete'}, item.get('context'))
+                invocations, source, {'select', 'insert', 'update', 'upsert', 'delete'}, item.get('context')
             )
             calls.append({'kind': 'table', 'target': literal, 'ops': ops or ['select'],
                           'pos': pos, 'filters': filters, 'dynamic': False})
@@ -669,7 +669,7 @@ def _scan_ast_supabase_calls(ast):
             ops, _ = _ast_chain_operations(
                 invocations, source,
                 {'upload', 'uploadBinary', 'download', 'remove', 'getPublicUrl',
-                 'createSignedUrl', 'list', 'update', 'move'}, item.get('context'))
+                 'createSignedUrl', 'list', 'update', 'move'}, item.get('context')
             )
             calls.append({'kind': 'storage', 'target': literal, 'ops': ops, 'pos': pos})
 
@@ -1556,7 +1556,6 @@ def scan_flutter(root, project_root=None):
 
     file_infos, symbols = [], {}
     ast_results, dart_parser, dart_parser_warning = _run_dart_ast(root, [p for p, _ in files])
-    project_ast_constants = _project_ast_constants(ast_results)
     project_ast_constants = _project_ast_constants(ast_results)
     for path, pkg in files:
         rel = os.path.relpath(path, root).replace('\\', '/')
