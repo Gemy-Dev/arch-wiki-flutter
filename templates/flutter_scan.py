@@ -1273,9 +1273,16 @@ def scan_flutter(root, project_root=None):
                 continue
             candidates = [item for item in symbol_index.get(tok, []) if item['kind'] in interesting_kinds]
             if fi is not None:
-                candidates = [item for item in candidates
-                              if item['path'] == fi['path'] or item['path'] in fi['importPaths']]
-            # Ambiguous imported symbols are intentionally omitted rather than guessed.
+                imported = [item for item in candidates
+                            if item['path'] == fi['path'] or item['path'] in fi['importPaths']]
+                # Prefer explicit imports. For older/incomplete fixtures and
+                # partial Dart libraries, retain the old global fallback only
+                # when the symbol is globally unique.
+                if imported:
+                    candidates = imported
+                elif len(candidates) != 1:
+                    candidates = []
+            # Ambiguous symbols are intentionally omitted rather than guessed.
             if len(candidates) == 1:
                 found.append(tok)
         return sorted(found)
