@@ -417,7 +417,7 @@ FS_OPS = ['get', 'set', 'add', 'update', 'delete', 'snapshots']
 
 
 
-def _scan_ast_rest_calls(ast, imports):
+def _scan_ast_rest_calls(ast, imports, project_constants=None):
     """Extract Dio and package:http requests from Dart Analyzer invocation facts."""
     calls = []
     network_imports = ast.get('networkImports') or []
@@ -457,18 +457,9 @@ def _scan_ast_rest_calls(ast, imports):
             continue
         args = invocation.get('arguments') or []
         endpoint = args[0].strip() if args else 'dynamic endpoint'
-        if endpoint.startswith(('Uri.https(', 'Uri.http(')) and endpoint.endswith(')'):
-            uri_kind = 'https' if endpoint.startswith('Uri.https(') else 'http'
-            uri_args = _split_top(endpoint[endpoint.find('(') + 1:-1])
-            if len(uri_args) >= 2:
-                host = uri_args[0].strip().strip("'\\\"")
-                path = uri_args[1].strip().strip("'\\\"")
-                endpoint = uri_kind + '://' + host + '/' + path.lstrip('/')
-        else:
-            if endpoint.startswith('Uri.parse(') and endpoint.endswith(')'):
-                endpoint = endpoint[len('Uri.parse('):-1].strip().strip("'\\\"")
-            elif len(endpoint) >= 2 and endpoint[0] in ("'", '"') and endpoint[-1] == endpoint[0]:
-                endpoint = endpoint[1:-1]
+        endpoint = _resolve_ast_endpoint(
+            endpoint, ast, project_constants, invocation.get('context')
+        )
         calls.append({
             'kind': 'rest',
             'target': endpoint or 'dynamic endpoint',
@@ -488,10 +479,12 @@ def _ast_string_argument(arguments, index=0):
     return None
 
 
-def _ast_chain_operations(invocations, root_source, allowed):
+def _ast_chain_operations(invocations, root_source, allowed, context=None):
     operations = []
     filters = []
     for item in invocations:
+        if context is not None and item.get('context') != context:
+            continue
         target = (item.get('target') or '').strip()
         if target == root_source or target.startswith(root_source + '.'):
             method = item.get('method')
@@ -503,6 +496,57 @@ def _ast_chain_operations(invocations, root_source, allowed):
                 if field:
                     filters.append(field)
     return operations, sorted(set(filters))
+
+
+def _resolve_ast_endpoint(expression, ast, project_constants=None, context=None, seen=None):
+    """Resolve request endpoints through local variables and literal class constants."""
+    project_constants = project_constants or {}
+    seen = set() if seen is None else seen
+    value = (expression or '').strip()
+    if not value or value in seen or len(seen) > 8:
+        return value or 'dynamic endpoint'
+    seen.add(value)
+
+    if value.startswith('Uri.parse(') and value.endswith(')'):
+        return _resolve_ast_endpoint(value[len('Uri.parse('):-1], ast, project_constants, context, seen)
+    if value.startswith(('Uri.https(', 'Uri.http(')) and value.endswith(')'):
+        kind = 'https' if value.startswith('Uri.https(') else 'http'
+        args = _split_top(value[value.find('(') + 1:-1])
+        if len(args) >= 2:
+            host = _resolve_ast_endpoint(args[0], ast, project_constants, context, seen.copy())
+            path = _resolve_ast_endpoint(args[1], ast, project_constants, context, seen.copy())
+            if host and path and host != 'dynamic endpoint' and path != 'dynamic endpoint':
+                return kind + '://' + host + '/' + path.lstrip('/')
+        return value
+
+    if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
+        return value[1:-1]
+
+    if re.fullmatch(r'[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*', value):
+        if value in project_constants:
+            return _resolve_ast_endpoint(project_constants[value], ast, project_constants, context, seen)
+        if '.' not in value:
+            candidates = [
+                item for item in ast.get('variables', [])
+                if item.get('name') == value
+                and item.get('context') in (context, '<top-level>')
+                and item.get('initializer')
+            ]
+            if candidates:
+                candidate = max(candidates, key=lambda item: item.get('offset', 0))
+                return _resolve_ast_endpoint(candidate['initializer'], ast, project_constants, context, seen)
+    return value
+
+
+def _project_ast_constants(ast_results):
+    constants = {}
+    for ast in ast_results.values():
+        for variable in ast.get('variables', []):
+            owner = variable.get('className')
+            initializer = (variable.get('initializer') or '').strip()
+            if owner and initializer and len(initializer) >= 2 and initializer[0] in ("'", '"') and initializer[-1] == initializer[0]:
+                constants[owner + '.' + variable['name']] = initializer
+    return constants
 
 
 def _scan_ast_firebase_calls(ast):
@@ -553,7 +597,7 @@ def _scan_ast_firebase_calls(ast):
                 calls.append({
                     'kind': 'collection', 'target': '/'.join(normalized[:-1]),
                     'ops': _ast_chain_operations(invocations, source,
-                        {'get', 'set', 'update', 'delete', 'snapshots'})[0] or ['ref'],
+                        {'get', 'set', 'update', 'delete', 'snapshots'}, item.get('context'))[0] or ['ref'],
                     'pos': pos, 'document': '/'.join(normalized), 'group': False,
                 })
 
@@ -1512,6 +1556,7 @@ def scan_flutter(root, project_root=None):
 
     file_infos, symbols = [], {}
     ast_results, dart_parser, dart_parser_warning = _run_dart_ast(root, [p for p, _ in files])
+    project_ast_constants = _project_ast_constants(ast_results)
     for path, pkg in files:
         rel = os.path.relpath(path, root).replace('\\', '/')
         src = _read(path)
@@ -1574,7 +1619,7 @@ def scan_flutter(root, project_root=None):
                     'cloudFunction', 'rtdb', 'messaging', 'auth', 'storage',
                 }
             ]
-            calls.extend(_scan_ast_rest_calls(ast, ast.get('imports') or []))
+            calls.extend(_scan_ast_rest_calls(ast, ast.get('imports') or [], project_ast_constants))
             calls.extend(_scan_ast_firebase_calls(ast))
             calls.extend(_scan_ast_supabase_calls(ast))
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
