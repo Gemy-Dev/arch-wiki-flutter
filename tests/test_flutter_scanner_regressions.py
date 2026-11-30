@@ -80,3 +80,24 @@ def test_flutter_root_accepts_inline_flutter_sdk_dependency(tmp_path):
     )
 
     assert flutter_scan.find_flutter_root(str(tmp_path)) == str(tmp_path)
+
+
+def test_firestore_root_document_reference_is_mapped_to_its_collection():
+    src = "FirebaseFirestore.instance.doc('users/user-123').get();"
+    nc, st = flutter_scan.strip_dart(src)
+    calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
+
+    assert len(calls) == 1
+    assert calls[0]['kind'] == 'collection'
+    assert calls[0]['target'] == 'users'
+    assert calls[0]['document'] == 'users/{id}'
+    assert calls[0]['ops'] == ['get']
+
+
+def test_firestore_collection_document_chain_is_not_duplicated():
+    src = "FirebaseFirestore.instance.collection('users').doc('user-123').get();"
+    nc, st = flutter_scan.strip_dart(src)
+    calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
+
+    assert len(calls) == 1
+    assert calls[0]['target'] == 'users'
