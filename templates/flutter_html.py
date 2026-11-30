@@ -42,6 +42,20 @@ def build_markdown(d):
         for k, v in f['backend'].items():
             L.append(f"- Backend {k}: " + ', '.join(v))
         L.append('')
+    if d.get('dependencyBindings') or any(x.get('diDependencies') for x in d.get('screens', [])):
+        L += ['## Dependency injection', '',
+              '| Framework | Registration | Type | Implementation | File |',
+              '|---|---|---|---|---|']
+        for binding in d.get('dependencyBindings', []):
+            L.append(f"| {binding.get('framework', '')} | {binding.get('registration', '')} | "
+                     f"`{binding.get('type', '')}` | `{binding.get('implementation') or ''}` | "
+                     f"`{binding.get('file', '')}:{binding.get('line', '')}` |")
+        L.append('')
+        for screen in d.get('screens', []):
+            if screen.get('diDependencies'):
+                L.append(f"- **{screen['name']}** DI dependencies: "
+                         + ', '.join(f"`{name}`" for name in screen['diDependencies']))
+        L.append('')
     if d['routes']:
         L += ['## Routes', '', '| Path | Screen | Router |', '|---|---|---|']
         for r in d['routes']:
@@ -333,7 +347,8 @@ function build(){
   h += `<section class="tab" id="t_state"><h1>State management</h1><div class="muted">${esc(D.stack.state.join(', ')||'No state-management package — setState / ValueNotifier only')}</div>
   <h2>State holders</h2><table><tr><th>Name</th><th>Kind</th><th>State type</th><th>Events / public methods</th><th>Depends on</th><th>Used by screens</th><th>File</th></tr>
   ${D.stateHolders.map(s=>`<tr><td><b>${esc(s.name)}</b><div class="muted">${esc(s.feature)}</div></td><td><span class="chip v">${esc(s.kind)}</span></td><td><code>${esc(s.stateType||'')}</code></td><td>${chips(s.events.length?s.events:s.methods)}</td><td>${chips((s.uses||[]).filter(u=>comps[u]&&comps[u].layer!=='screen'))}</td><td>${chips(s.usedByScreens)}</td><td class="muted mono">${esc(s.file)}:${s.line}</td></tr>`).join('') || '<tr><td colspan=7 class="muted">None found</td></tr>'}</table>
-  ${D.providers.length?`<h2>Providers (Riverpod / Provider)</h2><table><tr><th>Name</th><th>Type</th><th>Creates</th><th>Depends on</th><th>File</th></tr>${D.providers.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${chips([p.type,...p.modifiers],'v')}</td><td><code>${esc(p.creates||'')}</code></td><td>${chips(p.uses)}</td><td class="muted mono">${esc(p.file)}:${p.line}</td></tr>`).join('')}</table>`:''}</section>`;
+  ${D.providers.length?`<h2>Providers (Riverpod / Provider)</h2><table><tr><th>Name</th><th>Type</th><th>Creates</th><th>Depends on</th><th>File</th></tr>${D.providers.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${chips([p.type,...p.modifiers],'v')}</td><td><code>${esc(p.creates||'')}</code></td><td>${chips(p.uses)}</td><td class="muted mono">${esc(p.file)}:${p.line}</td></tr>`).join('')}</table>`:''}
+  ${(D.dependencyBindings||[]).length?`<h2>Dependency injection bindings</h2><table><tr><th>Framework</th><th>Registration</th><th>Type</th><th>Implementation</th><th>Wrapped screen</th><th>File</th></tr>${D.dependencyBindings.map(b=>`<tr><td>${chips([b.framework],'v')}</td><td>${esc(b.registration||'')}</td><td><code>${esc(b.type||'')}</code></td><td><code>${esc(b.implementation||'')}</code></td><td>${chips(b.wrappedScreens||[])}</td><td class="muted mono">${esc(b.file)}:${b.line}</td></tr>`).join('')}</table>`:''}</section>`;
 
   h += `<section class="tab" id="t_data"><h1>Data layer</h1><h2>Repositories & services</h2><table><tr><th>Name</th><th>Role</th><th>Methods</th><th>Backend it touches</th><th>File</th></tr>
   ${D.repositories.map(r=>`<tr><td><b>${esc(r.name)}</b><div class="muted">${esc(r.feature)}</div></td><td>${esc(r.role)}${r.implements?'<div class="muted">implements '+esc(r.implements)+'</div>':''}</td><td>${chips(r.methods)}</td><td>${chips([...new Set(backendOf(r.name).map(c=>(KIND_LABEL[c.kind]||c.kind)+': '+c.target))],'t')}</td><td class="muted mono">${esc(r.file)}:${r.line}</td></tr>`).join('') || '<tr><td colspan=5 class="muted">None found</td></tr>'}</table>
