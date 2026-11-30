@@ -171,3 +171,20 @@ def test_common_flutter_state_management_classes_are_classified(tmp_path):
     assert {'CounterCubit', 'CounterBloc', 'AppNotifier', 'ProfileController',
             'ProfileViewModel', '_CounterStore', 'AppSession'} <= state_names
     assert any(screen['name'] == 'HomeScreen' for screen in data['screens'])
+
+
+def test_firebase_storage_and_realtime_database_child_paths_are_resolved():
+    src = (
+        "FirebaseStorage.instance.ref().child('avatars').child(userId).putFile(file);\\n"
+        "FirebaseDatabase.instance.ref().child('users').child(userId).set(data);"
+    )
+    nc, st = flutter_scan.strip_dart(src)
+    calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
+
+    storage = next(call for call in calls if call['kind'] == 'storage')
+    realtime = next(call for call in calls if call['kind'] == 'rtdb')
+
+    assert storage['target'] == 'avatars/{id}'
+    assert storage['ops'] == ['putFile']
+    assert realtime['target'] == 'users/{id}'
+    assert realtime['ops'] == ['set']
