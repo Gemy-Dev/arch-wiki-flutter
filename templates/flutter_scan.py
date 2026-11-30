@@ -25,7 +25,7 @@ STATE_PACKAGES = [
     ('flutter_bloc', 'BLoC / Cubit'), ('bloc', 'BLoC / Cubit'), ('hydrated_bloc', 'BLoC / Cubit'),
     ('hooks_riverpod', 'Riverpod'), ('flutter_riverpod', 'Riverpod'), ('riverpod', 'Riverpod'),
     ('riverpod_annotation', 'Riverpod'), ('provider', 'Provider'), ('get', 'GetX'),
-    ('mobx', 'MobX'), ('flutter_mobx', 'MobX'), ('stacked', 'Stacked'), ('signals', 'Signals'),
+    ('mobx', 'MobX'), ('flutter_mobx', 'MobX'), ('stacked', 'Stacked'), ('signals', 'Signals'),\n    ('signals_flutter', 'Signals'),
     ('flutter_redux', 'Redux'), ('redux', 'Redux'), ('states_rebuilder', 'States Rebuilder'),
 ]
 BACKEND_PACKAGES = {
@@ -306,6 +306,14 @@ PROVIDER_DEF_RE = re.compile(
     r'(?:^|\n)\s*(?:final|const|var|late\s+final)\s+(?:[\w<>?, ]+\s+)?(\w+)\s*=\s*'
     r'((?:\w+)?Provider)((?:\.\w+)*)\s*(?:<([^=;]*?)>)?\s*\(')
 RIVERPOD_FN_RE = re.compile(r'@(?:riverpod|Riverpod\([^)]*\))\s+(?:[\w<>?, ]+\s+)?(\w+)\s*\(')
+SIGNAL_DEF_RE = re.compile(
+    r'(?:^|\n)\s*(?:final|const|var|late\s+final)\s+(\w+)\s*=\s*'
+    r'(?:signal|Signal|computed|Computed)\s*(?:<([^=;]*?)>)?\s*\(')
+REDUX_STORE_RE = re.compile(
+    r'(?:^|\n)\s*(?:final|var|late\s+final)\s+(\w+)\s*=\s*Store\s*<([^=;]*?)>\s*\(')
+STATES_REBUILDER_RE = re.compile(
+    r'(?:^|\n)\s*(?:final|var|late\s+final)\s+(\w+)\s*=\s*RM\.(inject|injectFuture|injectStream)'
+    r'\s*(?:<([^=;]*?)>)?\s*\(')
 
 
 def lower_camel(name):
@@ -989,6 +997,28 @@ def scan_flutter(root, project_root=None):
                               'start': m.start(), 'bodyStart': m.end(), 'end': match_brace(st, st.find('{', m.end()))
                               if st.find('{', m.end()) != -1 else m.end(),
                               'line': src.count('\n', 0, m.start()) + 1})
+        if 'signals' in all_deps or 'signals_flutter' in all_deps:
+            for m in SIGNAL_DEF_RE.finditer(nc):
+                providers.append({'name': m.group(1), 'type': 'Signals', 'modifiers': [], 
+                                  'generics': [m.group(2)] if m.group(2) else [],
+                                  'start': m.start(), 'bodyStart': m.end() - 1,
+                                  'end': match_brace(st, m.end() - 1, '(', ')'),
+                                  'line': src.count('\n', 0, m.start()) + 1})
+        if 'redux' in all_deps or 'flutter_redux' in all_deps:
+            for m in REDUX_STORE_RE.finditer(nc):
+                providers.append({'name': m.group(1), 'type': 'Redux Store', 'modifiers': [],
+                                  'generics': [m.group(2)] if m.group(2) else [],
+                                  'start': m.start(), 'bodyStart': m.end() - 1,
+                                  'end': match_brace(st, m.end() - 1, '(', ')'),
+                                  'line': src.count('\n', 0, m.start()) + 1})
+        if 'states_rebuilder' in all_deps:
+            for m in STATES_REBUILDER_RE.finditer(nc):
+                providers.append({'name': m.group(1), 'type': 'States Rebuilder', 'modifiers': [],
+                                  'generics': [m.group(3)] if m.group(3) else [],
+                                  'start': m.start(), 'bodyStart': m.end() - 1,
+                                  'end': match_brace(st, m.end() - 1, '(', ')'),
+                                  'line': src.count('\n', 0, m.start()) + 1})
+
         calls = scan_calls(nc, st, has)
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
                 'calls': calls, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
