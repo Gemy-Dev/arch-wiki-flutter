@@ -446,6 +446,7 @@ def _scan_ast_rest_calls(ast, imports):
         if method not in methods:
             continue
         receiver = (invocation.get('target') or '').strip()
+        receiver = receiver[5:] if receiver.startswith('this.') else receiver
         is_dio = dio_available and receiver in dio_clients
         is_http = (
             receiver in http_clients
@@ -1382,7 +1383,11 @@ def scan_flutter(root, project_root=None):
         if ast_ok:
             # REST method recognition comes from Dart AST; retain the legacy
             # scanner only for non-REST backend formats and SDK-less fallback.
-            calls = [call for call in calls if call.get('kind') != 'rest']
+            calls = [
+                call for call in calls
+                if call.get('kind') != 'rest'
+                or nc[call.get('pos', 0):call.get('pos', 0) + 1] == '@'
+            ]
             calls.extend(_scan_ast_rest_calls(ast, ast.get('imports') or []))
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
                 'calls': calls, 'enums': enums, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),

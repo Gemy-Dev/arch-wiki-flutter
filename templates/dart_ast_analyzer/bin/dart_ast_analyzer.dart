@@ -148,7 +148,7 @@ class _Collector extends RecursiveAstVisitor<void> {
     for (final variable in node.variables) {
       final initializer = variable.initializer?.toSource() ?? '';
       final isDio = declaredType == 'Dio' ||
-          RegExp(r'^(?:const\s+)?Dio\s*\(').hasMatch(initializer);
+          RegExp(r'^(?:const\\s+)?Dio\\s*\\(').hasMatch(initializer);
       final isHttpClient = declaredType.endsWith('.Client') ||
           declaredType == 'Client';
       if (isDio || isHttpClient) {

@@ -1005,3 +1005,20 @@ def test_ast_rest_calls_support_dio_created_without_explicit_variable_type():
     assert calls == [{
         "kind": "rest", "target": "endpoint", "ops": ["PUT"], "pos": 5,
     }]
+
+
+
+def test_ast_rest_calls_extract_uri_https_endpoint_and_this_receiver():
+    ast = {
+        "networkImports": [{"uri": "package:dio/dio.dart", "prefix": ""}],
+        "networkClients": [{"name": "_dio", "type": "Dio", "initializer": ""}],
+        "invocations": [{
+            "method": "get",
+            "target": "this._dio",
+            "arguments": ["Uri.https('api.example.com', '/v1/doctors')"],
+            "offset": 42,
+        }],
+    }
+    calls = flutter_scan._scan_ast_rest_calls(ast, [])
+    assert calls[0]["target"] == "https://api.example.com/v1/doctors"
+    assert calls[0]["ops"] == ["GET"]
