@@ -1203,7 +1203,7 @@ def scan_flutter(root, project_root=None):
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
                 'calls': calls, 'enums': enums, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
                 'nav': scan_navigation(nc), 'loc': src.count('\n') + 1,
-                'imports': re.findall(r'import\s+[\'"]([^\'"]+)', nc)}
+                'imports': re.findall(r'import\s+[\'"]([^\'"]+)', nc), 'packageRoot': (os.path.relpath(local_pkgs[pkg], root).replace('\\', '/') + '/lib') if pkg else 'lib'}
         file_infos.append(info)
         for c in classes:
             kind, sub = classify(c, rel)
@@ -1231,13 +1231,52 @@ def scan_flutter(root, project_root=None):
             fi['feature'] = f[:-1]
         elif f.endswith('es') and f[:-2] in feat_names:
             fi['feature'] = f[:-2]
-    ident_re = re.compile(r'\b[A-Za-z_]\w*\b')
-    interesting = {k: v for k, v in symbols.items() if v[0] in ('state', 'repository', 'usecase', 'provider', 'model', 'screen')}
+    # Resolve references against the current file and its explicit imports.
+    # This avoids attributing a duplicate class name to an unrelated feature.
+    symbol_index = {}
+    package_roots = {pub['name']: 'lib'} if pub.get('name') else {}
+    for package_name, package_path in local_pkgs.items():
+        package_roots[package_name] = os.path.relpath(package_path, root).replace('\\', '/') + '/lib'
 
-    def refs(text, exclude):
+    for fi in file_infos:
+        imported_paths = set()
+        for uri in fi['imports']:
+            if uri.startswith('package:'):
+                package_uri = uri[len('package:'):]
+                package_name, sep, package_file = package_uri.partition('/')
+                package_root = package_roots.get(package_name)
+                if package_root and sep:
+                    imported_paths.add(os.path.normpath(package_root + '/' + package_file).replace('\\', '/'))
+            elif not uri.startswith(('dart:', 'http:', 'https:')):
+                imported_paths.add(os.path.normpath(os.path.join(os.path.dirname(fi['path']), uri)).replace('\\', '/'))
+        fi['importPaths'] = imported_paths
+
+        for cls in fi['classes']:
+            kind = 'model' if cls.get('kind') == 'stateClass' else cls.get('kind')
+            symbol_index.setdefault(cls['name'], []).append({'kind': kind, 'path': fi['path']})
+        for enum in fi['enums']:
+            symbol_index.setdefault(enum['name'], []).append({'kind': 'model', 'path': fi['path']})
+        for provider in fi['providers']:
+            symbol_index.setdefault(provider['name'], []).append({'kind': 'provider', 'path': fi['path']})
+        for cls in fi['classes']:
+            if cls.get('kind') == 'state' and cls.get('sub') == 'Riverpod generator':
+                symbol_index.setdefault(lower_camel(cls['name']) + 'Provider', []).append(
+                    {'kind': 'provider', 'path': fi['path']})
+
+    ident_re = re.compile(r'\b[A-Za-z_]\w*\b')
+    interesting_kinds = {'state', 'repository', 'usecase', 'provider', 'model', 'screen'}
+
+    def refs(text, exclude, fi=None):
         found = []
         for tok in set(ident_re.findall(text)):
-            if tok in interesting and tok != exclude:
+            if tok == exclude:
+                continue
+            candidates = [item for item in symbol_index.get(tok, []) if item['kind'] in interesting_kinds]
+            if fi is not None:
+                candidates = [item for item in candidates
+                              if item['path'] == fi['path'] or item['path'] in fi['importPaths']]
+            # Ambiguous imported symbols are intentionally omitted rather than guessed.
+            if len(candidates) == 1:
                 found.append(tok)
         return sorted(found)
 
@@ -1262,10 +1301,10 @@ def scan_flutter(root, project_root=None):
                     if c2['kind'] == 'widgetState' and re.search(r'State\s*<\s*' + c['name'] + r'\s*>', c2['extends']):
                         state_body += fi['nc'][c2['start']:c2['end'] + 1]
                         c2['owner'] = c['name']
-                class_relations = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'])
+                class_relations = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'], fi)
                 entry.update({'widgetType': c['sub'], 'extends': c.get('extends', ''), 'with': c.get('with', ''),
                               'implements': c.get('implements', ''),
-                              'uses': sorted(set(refs(body + state_body, c['name']) + class_relations)),
+                              'uses': sorted(set(refs(body + state_body, c['name'], fi) + class_relations)),
                               'annotations': c['annotations']})
                 screens.append(entry)
             elif c['kind'] == 'widget':
@@ -1280,19 +1319,19 @@ def scan_flutter(root, project_root=None):
                 methods = sorted(set(m for m in re.findall(r'\n\s+(?:' + GEN_RET + r'|void)\s+(\w+)\s*\(', body)
                                      if not m.startswith('_')))
                 entry.update({'kind': c['sub'], 'stateType': st_type, 'eventType': ev_type, 'events': events,
-                              'methods': methods, 'uses': refs(body, c['name'])})
+                              'methods': methods, 'uses': refs(body, c['name'], fi)})
                 states.append(entry)
             elif c['kind'] == 'repository':
-                parents = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'])
+                parents = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'], fi)
                 entry.update({'role': c['sub'], 'extends': c.get('extends', ''), 'with': c.get('with', ''),
-                              'implements': c['implements'], 'uses': sorted(set(refs(body, c['name']) + parents)),
+                              'implements': c['implements'], 'uses': sorted(set(refs(body, c['name'], fi) + parents)),
                               'methods': sorted(set(m for m in re.findall(GEN_RET + r'\s+(\w+)\s*\(', body)
                                                     if not m.startswith('_')))})
                 repos.append(entry)
             elif c['kind'] == 'usecase':
-                parents = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'])
+                parents = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'], fi)
                 entry.update({'extends': c.get('extends', ''), 'with': c.get('with', ''),
-                              'implements': c.get('implements', ''), 'uses': sorted(set(refs(body, c['name']) + parents))})
+                              'implements': c.get('implements', ''), 'uses': sorted(set(refs(body, c['name'], fi) + parents))})
                 usecases.append(entry)
             elif c['kind'] == 'other' and re.search(r'\b(fromJson|toJson|fromMap|toMap|fromFirestore)\b', body):
                 c['kind'] = 'model'
@@ -1317,7 +1356,7 @@ def scan_flutter(root, project_root=None):
                 target = created.group(1)
             providers_out.append({'name': p['name'], 'type': p['type'], 'modifiers': p['modifiers'],
                                   'creates': target, 'file': fi['path'], 'line': p['line'], 'feature': fi['feature'],
-                                  'uses': refs(body, p['name'])})
+                                  'uses': refs(body, p['name'], fi)})
         for call in fi['calls']:
             owner = None
             for (s, e, nm, c) in cls_spans:
@@ -1398,7 +1437,7 @@ def scan_flutter(root, project_root=None):
                         c['kind'] = 'screen'
                         screens.append({'name': c['name'], 'file': fi['path'], 'line': c['line'],
                                         'feature': fi['feature'], 'widgetType': c['sub'], 'annotations': c['annotations'],
-                                        'uses': refs(fi['nc'][c['start']:c['end'] + 1], c['name'])})
+                                        'uses': refs(fi['nc'][c['start']:c['end'] + 1], c['name'], fi)})
                         screen_names.add(c['name'])
                         widgets -= 1
     for s in screens:
