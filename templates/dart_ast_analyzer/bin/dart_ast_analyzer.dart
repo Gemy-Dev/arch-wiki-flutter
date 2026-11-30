@@ -16,8 +16,7 @@ class _ConstructorCollector extends RecursiveAstVisitor<void> {
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
     constructors.add({
       'name': node.constructorName.type.toSource(),
-      'constructor': node.constructorName.name?.name,
-      'offset': node.offset,
+            'offset': node.offset,
     });
     super.visitInstanceCreationExpression(node);
   }
@@ -73,7 +72,7 @@ class _Collector extends RecursiveAstVisitor<void> {
 
   @override
   void visitImportDirective(ImportDirective node) {
-    imports.add(node.uri.stringValue ?? node.uri.stringValue ?? node.uri.toSource().replaceAll("'", ''));
+    imports.add(node.uri.stringValue ?? node.uri.toSource().replaceAll("'", ''));
     super.visitImportDirective(node);
   }
 
