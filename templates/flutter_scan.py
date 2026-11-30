@@ -2109,6 +2109,17 @@ def scan_flutter(root, project_root=None):
             d = {k: v for k, v in call.items() if k not in ('pos', 'context')}
             context = call.get('context') or ''
             method_match = re.search(r'(?:method|function):([A-Za-z_$][\\w$]*)', context)
+            if not method_match and owner:
+                owner_class = next((c for c in fi['classes'] if c['name'] == owner[1]
+                                    and c['start'] <= call['pos'] <= c['end']), None)
+                if owner_class:
+                    prefix = fi['src'][owner_class['start']:call['pos']]
+                    declarations = list(re.finditer(
+                        r'^\\s*(?:external\\s+|static\\s+)?(?:[\\w<>?,.\\[\\] ]+\\s+)?'
+                        r'([A-Za-z_]\\w*)\\s*\\([^;{}\\n]*\\)\\s*(?:async\\s*)?\\{',
+                        prefix, re.M))
+                    if declarations:
+                        method_match = declarations[-1]
             d.update({'file': fi['path'], 'line': fi['src'].count('\\n', 0, call['pos']) + 1,
                       'owner': owner[1] if owner else None, 'feature': fi['feature'],
                       'method': method_match.group(1) if method_match else None})
@@ -2264,6 +2275,15 @@ def scan_flutter(root, project_root=None):
         if source_layer == 'provider' and item.get('creates') in flow_nodes:
             add_flow_edge(source_name, item['creates'], 'creates state',
                           item.get('file'), item.get('line'))
+
+    # Interface-to-implementation edges make injected abstractions traceable to
+    # their concrete repository/data-source implementation.
+    for implementation in repos:
+        for interface in re.split(r'[, ]+', implementation.get('implements') or ''):
+            interface = interface.split('<', 1)[0].strip()
+            if interface in flow_nodes and interface != implementation['name']:
+                add_flow_edge(interface, implementation['name'], 'implemented by',
+                              implementation.get('file'), implementation.get('line'))
 
     for call in calls_out:
         owner = call.get('owner')

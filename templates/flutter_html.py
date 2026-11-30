@@ -395,7 +395,7 @@ function build(){
     '<div class="muted">Resolved links only: Screen → State → Use case / Repository → Remote data source → Backend. Missing links are not guessed.</div>' +
     '<div class="cards"><div class="card"><b>'+flow.nodes.length+'</b><span>architecture components</span></div>' +
     '<div class="card"><b>'+flow.edges.length+'</b><span>relationships</span></div>' +
-    '<div class="card"><b>'+flow.edges.filter(e=>e.relation===\'calls backend directly\').length+'</b><span>direct UI/state backend calls</span></div></div>' +
+    '<div class="card"><b>'+flow.edges.filter(e=>e.relation==='calls backend directly').length+'</b><span>direct UI/state backend calls</span></div></div>' +
     '<div class="diagram wide" id="dataflow-diagram"></div><h2>Relationships and evidence</h2>' +
     '<input class="search" placeholder="Filter relationships…" oninput="filt(this, \'flow-edges\')">' +
     '<table id="flow-edges"><tr><th>From</th><th>Layer</th><th>Relationship</th><th>To</th><th>Method</th><th>Evidence</th></tr>' +
