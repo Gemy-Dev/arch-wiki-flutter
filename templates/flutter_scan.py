@@ -692,7 +692,14 @@ def _run_dart_ast(root, paths):
         payload = json.loads(result.stdout)
         if not isinstance(payload, dict):
             raise ValueError('Dart Analyzer returned a non-object payload')
-        return payload, 'dart-analyzer-ast', None
+        failures = [path for path, item in payload.items() if item.get('error')]
+        parse_errors = [path for path, item in payload.items() if item.get('parseErrors')]
+        warnings = []
+        if failures:
+            warnings.append(f'{len(failures)} Dart file(s) failed AST parsing; regex fallback used for those files')
+        if parse_errors:
+            warnings.append(f'{len(parse_errors)} Dart file(s) contain syntax diagnostics; recovered AST may be partial')
+        return payload, 'dart-analyzer-ast', '; '.join(warnings) or None
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, ValueError) as exc:
         return {}, 'regex-fallback', str(exc)[:1200]
 
