@@ -1400,7 +1400,7 @@ def scan_flutter(root, project_root=None):
             if not matched:
                 continue
             declaration = ' '.join((cls.get('extends', ''), cls.get('implements', '')))
-            interface = re.search(r'\\b([A-Z]\\w*)\\b', declaration)
+            interface = re.search(r'\b([A-Z]\w*)\b', declaration)
             found.append({
                 'framework': 'injectable', 'registration': sorted(matched)[0],
                 'type': interface.group(1) if interface else cls['name'],
@@ -1434,7 +1434,7 @@ def scan_flutter(root, project_root=None):
                 class_relations = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'], fi)
                 constructor_dependencies = constructor_refs(c, fi)
                 locator_types = set(re.findall(
-                    r'\\b(?:GetIt\\.I|GetIt\\.instance|\\w+|getIt)(?:\\.get)?\\s*<\\s*([A-Z]\\w*)\\s*>',
+                    r'\b(?:GetIt\.I|GetIt\.instance|\w+|getIt)(?:\.get)?\s*<\s*([A-Z]\w*)\s*>',
                     body + state_body
                 ))
                 matched_bindings = [binding for binding in dependency_bindings
