@@ -5,6 +5,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'templates'))
 import flutter_scan  # noqa: E402
+import flutter_html  # noqa: E402
 
 
 def test_firestore_query_modifiers_are_not_reported_as_operations():
@@ -458,3 +459,29 @@ def test_dart_enums_are_included_as_models(tmp_path):
 
     assert enums['AuthStatus'] == ['unknown', 'authenticated', 'unauthenticated']
     assert enums['PaymentStatus'] == ['pending', 'paid', 'failed']
+
+
+def test_flutter_html_generator_writes_all_architecture_artifacts(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: html_smoke_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "main.dart").write_text(
+        "enum AppStatus { idle, loading, ready }\n"
+        "class HomeScreen extends StatelessWidget {}\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "architecture-output"
+
+    data = flutter_html.generate(str(tmp_path), str(out))
+
+    assert (out / "architecture.json").is_file()
+    assert (out / "ARCHITECTURE.md").is_file()
+    assert (out / "architecture.html").is_file()
+    assert any(model['name'] == 'AppStatus' and model.get('enum') for model in data['models'])
+    assert 'AppStatus' in (out / "architecture.html").read_text(encoding="utf-8")
