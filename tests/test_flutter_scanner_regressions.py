@@ -940,3 +940,25 @@ def test_page_route_builder_page_builder_detects_nested_screen_navigation():
 
     events = flutter_scan.scan_navigation(nc)
     assert ('class', 'RoomDetailScreen', nc.index('PageRouteBuilder')) in events
+
+
+
+def test_generic_args_stops_at_the_matching_type_argument_delimiter():
+    assert flutter_scan._generic_args(
+        "Provider<MyRepository>(create: (_) => MyRepository(), child: SampleScreen())"
+    ) == ["MyRepository"]
+    assert flutter_scan._generic_args(
+        "BlocProvider<Map<String, List<SampleCubit>>>(create: (_) => SampleCubit())"
+    ) == ["Map<String, List<SampleCubit>>"]
+    assert flutter_scan._generic_args(
+        "Registry<String, Map<int, List<double>>>(factory: () => RegistryImpl())"
+    ) == ["String", "Map<int, List<double>>"]
+
+
+def test_generic_args_preserves_commas_inside_function_and_record_types():
+    assert flutter_scan._generic_args(
+        "Provider<void Function(String, int)>(create: makeProvider)"
+    ) == ["void Function(String, int)"]
+    assert flutter_scan._generic_args(
+        "Provider<(String, int)>(create: makeProvider)"
+    ) == ["(String, int)"]
