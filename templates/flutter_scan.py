@@ -1435,6 +1435,74 @@ def scan_flutter(root, project_root=None):
         """Extract explicit DI/provider bindings without guessing widget ancestry."""
         source, struct = fi['nc'], fi['st']
         found = []
+        ast = fi.get('ast')
+        if ast is not None:
+            provider_names = {
+                'BlocProvider', 'RepositoryProvider', 'Provider', 'ChangeNotifierProvider',
+                'ListenableProvider', 'ValueListenableProvider', 'FutureProvider',
+                'StreamProvider', 'MultiBlocProvider', 'MultiRepositoryProvider', 'MultiProvider'
+            }
+            for creation in ast.get('creations', []):
+                name = (creation.get('name') or '').split('<', 1)[0].split('.')[-1]
+                if name not in provider_names:
+                    continue
+                named = creation.get('namedConstructorTargets') or {}
+                targets = named.get('create') or []
+                implementation = next((t.get('name') for t in targets
+                                      if t.get('name') and t.get('name')[0].isupper()), None)
+                wrapped = sorted({t.get('name') for t in (named.get('child') or [])
+                                 if t.get('name') and t.get('name').endswith('Screen')})
+                type_name = (creation.get('name') or '').split('<', 1)[1].split('>', 1)[0].strip() \\
+                    if '<' in (creation.get('name') or '') else ''
+                if not implementation and not type_name and not name.startswith('Multi'):
+                    continue
+                found.append({
+                    'framework': 'flutter_bloc' if name in ('BlocProvider', 'RepositoryProvider',
+                                                             'MultiBlocProvider', 'MultiRepositoryProvider')
+                                else 'provider',
+                    'registration': name, 'type': type_name, 'implementation': implementation,
+                    'wrappedScreens': wrapped, 'file': fi['path'],
+                    'line': creation.get('line', 0), 'feature': fi['feature']
+                })
+            registration_methods = {
+                'registerSingleton', 'registerLazySingleton', 'registerFactory',
+                'registerFactoryAsync', 'registerSingletonAsync'
+            }
+            for call in ast.get('invocations', []):
+                method = call.get('method')
+                if method not in registration_methods:
+                    continue
+                named = call.get('namedConstructorTargets') or {}
+                targets = named.get('instance') or []
+                if not targets:
+                    targets = call.get('destinationConstructors') or []
+                implementation = next((t.get('name') for t in targets
+                                      if t.get('name') and t.get('name')[0].isupper()), None)
+                args = call.get('arguments') or []
+                type_name = ''
+                if args and args[0].startswith('<') and '>' in args[0]:
+                    type_name = args[0][1:args[0].find('>')].strip()
+                found.append({
+                    'framework': 'get_it', 'registration': method, 'type': type_name,
+                    'implementation': implementation, 'wrappedScreens': [],
+                    'file': fi['path'], 'line': call.get('line', 0), 'feature': fi['feature']
+                })
+            injectable_annotations = {'injectable', 'Injectable', 'singleton', 'Singleton',
+                                      'lazySingleton', 'LazySingleton', 'factory', 'Factory'}
+            for cls in fi['classes']:
+                matched = set(cls.get('annotations', [])) & injectable_annotations
+                if not matched:
+                    continue
+                declaration = ' '.join((cls.get('extends', ''), cls.get('implements', '')))
+                interface = next((symbol for symbol in declaration.replace(',', ' ').split()
+                                  if symbol and symbol[0].isupper()), None)
+                found.append({
+                    'framework': 'injectable', 'registration': sorted(matched)[0],
+                    'type': interface or cls['name'], 'implementation': cls['name'],
+                    'wrappedScreens': [], 'file': fi['path'], 'line': cls['line'],
+                    'feature': fi['feature']
+                })
+            return found
         provider_names = (
             'BlocProvider', 'RepositoryProvider', 'Provider', 'ChangeNotifierProvider',
             'ListenableProvider', 'ValueListenableProvider', 'FutureProvider',
