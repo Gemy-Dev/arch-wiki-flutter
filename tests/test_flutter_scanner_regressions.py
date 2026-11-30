@@ -431,3 +431,30 @@ def test_embedded_private_keys_and_access_tokens_are_reported(tmp_path):
 
     assert 'Private key embedded in the Flutter app' in titles
     assert 'Hard-coded secret-looking string' in titles
+
+
+def test_dart_enums_are_included_as_models(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: enum_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "status.dart").write_text(
+        "enum AuthStatus { unknown, authenticated, unauthenticated }\n"
+        "enum PaymentStatus {\n"
+        "  pending,\n"
+        "  paid,\n"
+        "  failed,\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    enums = {model['name']: model['values'] for model in data['models'] if model.get('enum')}
+
+    assert enums['AuthStatus'] == ['unknown', 'authenticated', 'unauthenticated']
+    assert enums['PaymentStatus'] == ['pending', 'paid', 'failed']
