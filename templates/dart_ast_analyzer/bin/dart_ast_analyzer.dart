@@ -71,7 +71,12 @@ class _Collector extends RecursiveAstVisitor<void> {
   }
 
 
-  void _recordCreation(String name, ArgumentList argumentList, AstNode node, {\n    List<String> typeArguments = const [],\n  }) {
+  void _recordCreation(
+    String name,
+    ArgumentList argumentList,
+    AstNode node, {
+    List<String> typeArguments = const [],
+  }) {
     final namedConstructorTargets = <String, List<Map<String, Object?>>>{};
     for (final argument in argumentList.arguments) {
       if (argument is NamedExpression) {
@@ -82,6 +87,7 @@ class _Collector extends RecursiveAstVisitor<void> {
     }
     creations.add({
       'name': name,
+      'typeArguments': typeArguments,
       'arguments': argumentList.arguments.map((e) => e.toSource()).toList(),
       'namedArguments': {
         for (final argument in argumentList.arguments)
@@ -132,7 +138,14 @@ class _Collector extends RecursiveAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    _recordCreation(\n      node.constructorName.type.toSource(),\n      node.argumentList,\n      node,\n      typeArguments: node.constructorName.type.typeArguments?.arguments\n              .map((e) => e.toSource()).toList() ??\n          [],\n    );
+    _recordCreation(
+      node.constructorName.type.toSource(),
+      node.argumentList,
+      node,
+      typeArguments: node.constructorName.type.typeArguments?.arguments
+              .map((e) => e.toSource()).toList() ??
+          [],
+    );
     super.visitInstanceCreationExpression(node);
   }
 
@@ -140,7 +153,14 @@ class _Collector extends RecursiveAstVisitor<void> {
   void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
     final functionName = node.function.toSource();
     if (functionName.isNotEmpty && functionName[0].toUpperCase() == functionName[0]) {
-      _recordCreation(\n        functionName,\n        node.argumentList,\n        node,\n        typeArguments: node.typeArguments?.arguments\n                .map((e) => e.toSource()).toList() ??\n            [],\n      );
+      _recordCreation(
+        functionName,
+        node.argumentList,
+        node,
+        typeArguments: node.typeArguments?.arguments
+                .map((e) => e.toSource()).toList() ??
+            [],
+      );
     }
     super.visitFunctionExpressionInvocation(node);
   }
