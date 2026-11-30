@@ -67,6 +67,13 @@ jobs:
           data = json.loads((root / "architecture.json").read_text())
           assert data["meta"]["mode"] == "flutter"
           assert data["stats"]["dartFiles"] > 0
+          if data["meta"]["displayName"] == "Smart Home Animation":
+              screens = {screen["name"]: screen for screen in data["screens"]}
+              assert "HomeScreen" in screens and "RoomDetailScreen" in screens
+              assert "RoomDetailScreen" in screens["HomeScreen"]["navigatesTo"], (
+                  "HomeScreen's PageRouteBuilder navigation to RoomDetailScreen "
+                  "must appear in the generated architecture.json"
+              )
           print(json.dumps({"project": data["meta"]["displayName"], "stats": data["stats"]}, indent=2))
           PY
       - uses: actions/upload-artifact@v4
