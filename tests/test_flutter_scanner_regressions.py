@@ -34,10 +34,10 @@ def test_firestore_snapshot_listener_is_a_read_operation():
 def test_flutter_root_requires_flutter_sdk_dependency(tmp_path):
     pubspec = tmp_path / "pubspec.yaml"
     pubspec.write_text(
-        "name: plain_dart\\n"
-        "description: A Flutter-inspired utility\\n"
-        "dependencies:\\n"
-        "  http: ^1.0.0\\n",
+        "name: plain_dart\n"
+        "description: A Flutter-inspired utility\n"
+        "dependencies:\n"
+        "  http: ^1.0.0\n",
         encoding="utf-8",
     )
 
@@ -47,10 +47,10 @@ def test_flutter_root_requires_flutter_sdk_dependency(tmp_path):
 def test_flutter_root_accepts_flutter_sdk_dependency(tmp_path):
     pubspec = tmp_path / "pubspec.yaml"
     pubspec.write_text(
-        "name: sample_app\\n"
-        "dependencies:\\n"
-        "  flutter:\\n"
-        "    sdk: flutter\\n",
+        "name: sample_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
         encoding="utf-8",
     )
 
