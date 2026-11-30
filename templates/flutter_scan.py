@@ -552,9 +552,10 @@ def scan_routes(nc, st):
         end = match_brace(st, st.find('(', m.start()), '(', ')')
         body = nc[m.start():end]
         page = re.search(r'page\s*:\s*(\w+?)Route\.page', body) or re.search(r'page\s*:\s*(\w+)', body)
-        path = re.search(r'path\s*:\s*[\'"]([^\'"]*)', body)
+        path = re.search(r'path\s*:\s*(?:[\'"]([^\'"]*)[\'"]|([\w\.]+))', body)
         target = page.group(1) if page else None
-        routes.append({'lib': 'auto_route', 'path': path.group(1) if path else '', 'fullPath': path.group(1) if path else '',
+        auto_path = (path.group(1) or path.group(2)) if path else ''
+        routes.append({'lib': 'auto_route', 'path': auto_path, 'fullPath': auto_path,
                        'name': (target + 'Route') if target else None, 'target': target})
     for m in re.finditer(r'\bGetPage\s*\(', st):
         end = match_brace(st, st.find('(', m.start()), '(', ')')
@@ -576,6 +577,11 @@ def scan_routes(nc, st):
 
 
 NAV_RE = [
+    (re.compile(r'\.(?:go|push|replace)\(\s*([A-Z]\w*\.\w+)\s*\)'), 'constant'),
+    (re.compile(r'\.(?:goNamed|pushNamed|replaceNamed|pushReplacementNamed)\(\s*([A-Z]\w*\.\w+)\s*\)'), 'constant'),
+    (re.compile(r'Navigator\.(?:of\([^)]*\)\.)?(?:pushNamed|pushReplacementNamed|pushNamedAndRemoveUntil|popAndPushNamed)'
+                r'\(\s*(?:context\s*,\s*)?([A-Z]\w*\.\w+)'), 'constant'),
+    (re.compile(r'Get\.(?:toNamed|offNamed|offAllNamed)\(\s*([A-Z]\w*\.\w+)\s*\)'), 'constant'),
     (re.compile(r'\.(?:go|push|replace|pushReplacement)\(\s*[\'"]([^\'"]+)'), 'path'),
     (re.compile(r'\.(?:goNamed|pushNamed|replaceNamed|pushReplacementNamed)\(\s*[\'"]([^\'"]+)'), 'name'),
     (re.compile(r'Navigator\.(?:of\([^)]*\)\.)?(?:pushNamed|pushReplacementNamed|pushNamedAndRemoveUntil|popAndPushNamed)'
@@ -1255,6 +1261,31 @@ def scan_flutter(root, project_root=None):
                 if t + suf in screen_names or (t not in symbols and t + suf in symbols):
                     r['target'] = t + suf
                     break
+    route_constants = {}
+    const_re = re.compile(r'\b(?:static\s+)?const(?:\s+[\w<>?, ]+)?\s+(\w+)\s*=\s*[\'"]([^\'"]+)[\'"]')
+    for fi in file_infos:
+        for cm in const_re.finditer(fi['nc']):
+            route_constants.setdefault(cm.group(1), cm.group(2))
+        for cm in re.finditer(r'\bclass\s+(\w+)[^{]*\{', fi['st']):
+            class_open = fi['st'].find('{', cm.start())
+            class_end = match_brace(fi['st'], class_open, '{', '}')
+            if class_end < 0:
+                continue
+            class_body = fi['nc'][class_open:class_end]
+            for const_match in const_re.finditer(class_body):
+                route_constants[cm.group(1) + '.' + const_match.group(1)] = const_match.group(2)
+
+    for route in routes:
+        route_path = route.get('path') or ''
+        for constant, value in route_constants.items():
+            if route_path == constant:
+                route['path'] = value
+            full_path = route.get('fullPath') or ''
+            if full_path == constant or full_path.startswith(constant + '/'):
+                route['fullPath'] = value + full_path[len(constant):]
+            if route.get('name') == constant:
+                route['name'] = value
+
     route_by_path, route_by_name = {}, {}
     for r in routes:
         if r.get('fullPath'):
@@ -1285,6 +1316,9 @@ def scan_flutter(root, project_root=None):
         elif e['kind'] == 'autoroute':
             tgt = e['to'] if e['to'] in screen_names else (e['to'] + 'Screen' if e['to'] + 'Screen' in screen_names
                                                            else (e['to'] + 'Page' if e['to'] + 'Page' in screen_names else None))
+        elif e['kind'] == 'constant':
+            path = route_constants.get(e['to'], e['to']).split('?')[0]
+            r = route_by_path.get(path)
         else:
             path = e['to'].split('?')[0]
             r = route_by_name.get(e['to']) if e['kind'] == 'name' else route_by_path.get(path)
