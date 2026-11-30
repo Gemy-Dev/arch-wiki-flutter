@@ -465,6 +465,7 @@ def _scan_ast_rest_calls(ast, imports, project_constants=None):
             'target': endpoint or 'dynamic endpoint',
             'ops': [method.upper()],
             'pos': invocation.get('offset', 0),
+            **({'context': invocation.get('context')} if invocation.get('context') else {}),
         })
     return calls
 
