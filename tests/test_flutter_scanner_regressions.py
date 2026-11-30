@@ -312,3 +312,9 @@ def test_navigation_edges_are_attributed_to_the_screen_class(tmp_path):
     assert screens['HomeScreen']['navigatesTo'] == ['DetailsScreen']
     assert screens['ProfileScreen']['navigatesTo'] == ['SettingsScreen']
     assert screens['DetailsScreen']['navigatesTo'] == []
+
+
+def test_feature_grouping_handles_hybrid_layer_first_directories():
+    assert flutter_scan.feature_of('lib/data/auth/repository.dart', True) == 'auth'
+    assert flutter_scan.feature_of('lib/data/shared/widgets/date_picker.dart', True) == 'core'
+    assert flutter_scan.feature_of('lib/features/profile/data/profile_repository.dart', True) == 'profile'
