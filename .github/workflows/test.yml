@@ -35,3 +35,45 @@ jobs:
           cp -r tests/fixtures/spring-kts /tmp/spring-kts
           python -W error::SyntaxWarning templates/build_html.py /tmp/spring-kts --init
           test -s /tmp/spring-kts/docs/architecture/architecture.html
+
+  flutter-real-projects:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: clean-code-architecture-flutter
+            repository: Gemy-Dev/clean-code-architecture-flutter
+            ref: main
+          - name: Smart-Home-Animated-App-using-Flutter
+            repository: Gemy-Dev/Smart-Home-Animated-App-using-Flutter
+            ref: main
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Clone real Flutter project
+        run: git clone --depth 1 --branch "${{ matrix.ref }}" "https://github.com/${{ matrix.repository }}.git" /tmp/flutter-project
+      - name: Generate architecture artifacts
+        run: |
+          python templates/flutter_html.py /tmp/flutter-project
+          test -s /tmp/flutter-project/docs/architecture/architecture.json
+          test -s /tmp/flutter-project/docs/architecture/ARCHITECTURE.md
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("/tmp/flutter-project/docs/architecture")
+          data = json.loads((root / "architecture.json").read_text())
+          assert data["meta"]["mode"] == "flutter"
+          assert data["stats"]["dartFiles"] > 0
+          print(json.dumps({"project": data["meta"]["displayName"], "stats": data["stats"]}, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-architecture-${{ matrix.name }}
+          path: |
+            /tmp/flutter-project/docs/architecture/architecture.json
+            /tmp/flutter-project/docs/architecture/ARCHITECTURE.md
+          if-no-files-found: error
+          retention-days: 14

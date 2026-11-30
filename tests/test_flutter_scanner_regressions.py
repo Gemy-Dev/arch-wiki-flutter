@@ -490,3 +490,75 @@ def test_flutter_html_generator_writes_all_architecture_artifacts(tmp_path):
     assert enum_model['values'] == ['idle', 'loading', 'ready']
     assert 'AppStatus' in html and 'm.values||[]' in html
     assert '<span class="chip">enum</span>' in html
+
+
+def test_layer_first_data_files_are_grouped_by_feature_not_layer_folder():
+    assert flutter_scan.feature_of(
+        "lib/data/datasources/remote/todo_remote_datasource.dart", False
+    ) == "todo"
+    assert flutter_scan.feature_of(
+        "lib/data/datasources/local/todo_local_datasource.dart", False
+    ) == "todo"
+    assert flutter_scan.feature_of(
+        "lib/domain/usescases/todo_usecase.dart", False
+    ) == "todo"
+    assert flutter_scan.feature_of(
+        "lib/data/models/todo_model.dart", False
+    ) == "todo"
+    assert flutter_scan.feature_of(
+        "lib/data/datasources/local/local_database/base_local_database.dart", False
+    ) == "core"
+    assert flutter_scan.feature_of(
+        "lib/common/http/http_client.dart", False
+    ) == "core"
+
+
+def test_layer_first_presentation_journey_uses_nested_feature_name():
+    assert flutter_scan.feature_of(
+        "lib/presentation/journey/todo/bloc/todo_bloc.dart", False
+    ) == "todo"
+    assert flutter_scan.feature_of(
+        "lib/presentation/journey/dashboard/dashboard_screen.dart", False
+    ) == "dashboard"
+
+
+def test_domain_entity_folder_classes_are_reported_as_models(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text("name: entity_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n", encoding="utf-8")
+    entities = tmp_path / "lib" / "core" / "shared" / "domain" / "entities"; entities.mkdir(parents=True)
+    (entities / "smart_room.dart").write_text("class SmartDevice {}\\nclass SmartRoom {}\\nclass MusicInfo {}\\nclass Song {}\\n", encoding="utf-8")
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    assert {'SmartDevice', 'SmartRoom', 'MusicInfo', 'Song'} <= {m['name'] for m in data['models']}
+
+
+def test_value_notifier_fields_are_reported_as_providers(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text("name: notifier_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n", encoding="utf-8")
+    lib = tmp_path / "lib"; lib.mkdir()
+    (lib / "home_screen.dart").write_text("class HomeScreen extends StatefulWidget {}\\nclass _HomeScreenState extends State<HomeScreen> { final ValueNotifier<double> pageNotifier = ValueNotifier(0); final ValueNotifier<int> roomSelectorNotifier = ValueNotifier(-1); }", encoding="utf-8")
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    found = {(p['name'], p['type']) for p in data['providers']}
+    assert ('pageNotifier', 'ValueNotifier') in found and ('roomSelectorNotifier', 'ValueNotifier') in found
+
+
+def test_page_view_named_widget_is_not_automatically_a_screen():
+    cls = {'name': 'SmartRoomsPageView', 'extends': 'StatelessWidget', 'with': '', 'implements': '', 'abstract': False, 'annotations': []}
+    assert flutter_scan.classify(cls)[0] == 'widget'
+
+
+def test_repository_extends_relationship_is_preserved(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text("name: relation_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n", encoding="utf-8")
+    lib = tmp_path / "lib"; lib.mkdir()
+    (lib / "todo_repository.dart").write_text("abstract class TodoRepository {}\\nclass TodoRepositoryImpl extends TodoRepository {}\\n", encoding="utf-8")
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    impl = next(r for r in data['repositories'] if r['name'] == 'TodoRepositoryImpl')
+    assert impl['extends'] == 'TodoRepository' and 'TodoRepository' in impl['uses']
+
+
+def test_dynamic_http_client_methods_are_detected_as_rest_calls():
+    nc, st = flutter_scan.strip_dart("httpClient.get(endpoint); httpClient.post(TodoEndpoints.create, body);")
+    calls = flutter_scan.scan_calls(nc, st, {'firebase': False, 'supabase': False})
+    assert [(c['ops'][0], c['target']) for c in calls if c['kind'] == 'rest'] == [('GET', 'endpoint'), ('POST', 'TodoEndpoints.create')]
+
+
+def test_page_route_builder_wrapped_destination_is_detected():
+    nav = flutter_scan.scan_navigation("Navigator.push(context, PageRouteBuilder<void>(pageBuilder: (_, a, __) => FadeTransition(child: RoomDetailScreen())));")
+    assert any(kind == 'class' and value == 'RoomDetailScreen' for kind, value, _ in nav)
