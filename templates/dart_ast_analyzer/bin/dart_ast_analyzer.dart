@@ -71,7 +71,7 @@ class _Collector extends RecursiveAstVisitor<void> {
   }
 
 
-  void _recordCreation(String name, ArgumentList argumentList, AstNode node) {
+  void _recordCreation(String name, ArgumentList argumentList, AstNode node, {\n    List<String> typeArguments = const [],\n  }) {
     final namedConstructorTargets = <String, List<Map<String, Object?>>>{};
     for (final argument in argumentList.arguments) {
       if (argument is NamedExpression) {
@@ -132,7 +132,7 @@ class _Collector extends RecursiveAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    _recordCreation(node.constructorName.type.toSource(), node.argumentList, node);
+    _recordCreation(\n      node.constructorName.type.toSource(),\n      node.argumentList,\n      node,\n      typeArguments: node.constructorName.type.typeArguments?.arguments\n              .map((e) => e.toSource()).toList() ??\n          [],\n    );
     super.visitInstanceCreationExpression(node);
   }
 
@@ -140,7 +140,7 @@ class _Collector extends RecursiveAstVisitor<void> {
   void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
     final functionName = node.function.toSource();
     if (functionName.isNotEmpty && functionName[0].toUpperCase() == functionName[0]) {
-      _recordCreation(functionName, node.argumentList, node);
+      _recordCreation(\n        functionName,\n        node.argumentList,\n        node,\n        typeArguments: node.typeArguments?.arguments\n                .map((e) => e.toSource()).toList() ??\n            [],\n      );
     }
     super.visitFunctionExpressionInvocation(node);
   }
