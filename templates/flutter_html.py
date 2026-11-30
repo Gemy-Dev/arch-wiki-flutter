@@ -56,6 +56,19 @@ def build_markdown(d):
                 L.append(f"- **{screen['name']}** DI dependencies: "
                          + ', '.join(f"`{name}`" for name in screen['diDependencies']))
         L.append('')
+    flow = d.get('dataFlow') or {}
+    if flow.get('edges'):
+        layers = {n['name']: n['layer'] for n in flow.get('nodes', [])}
+        L += ['## Application data flow', '',
+              'Relationships are included only when resolved from source references or detected backend calls.', '',
+              '| From | Layer | Relationship | To | Method | Evidence |', '|---|---|---|---|---|---|']
+        for edge in flow['edges']:
+            evidence = edge.get('file') or ''
+            if edge.get('line'): evidence += ':' + str(edge['line'])
+            L.append('| `{}` | {} | {} | `{}` | `{}` | `{}` |'.format(
+                edge['from'], layers.get(edge['from'], 'backend'), edge['relation'], edge['to'],
+                edge.get('method') or '', evidence))
+        L.append('')
     if d['routes']:
         L += ['## Routes', '', '| Path | Screen | Router |', '|---|---|---|']
         for r in d['routes']:
@@ -298,17 +311,37 @@ const TABS = [
   ['screens','Screens & navigation', D.screens.length],
   ['state','State management', D.stateHolders.length + D.providers.length],
   ['data','Data layer', D.repositories.length + D.models.length],
+  ['dataflow','Data flow', (D.dataFlow?.edges||[]).length],
   ['backend','Backend', D.backendCalls.length],
   ['security','Security review', D.findings.length],
   ['packages','Packages', Object.keys(D.packages.dependencies).length],
   ['ai','AI context', null],
 ];
+function dataFlowDiagram(){
+  const flow = D.dataFlow || {nodes:[],edges:[]};
+  if(!flow.edges.length) return null;
+  const lines=['flowchart LR'], seen=new Set();
+  flow.edges.forEach(e=>{
+    [e.from,e.to].forEach(name=>{if(seen.has(name))return;seen.add(name);
+      const node=flow.nodes.find(n=>n.name===name), layer=node?.layer||'backend';
+      const shape=layer==='screen'?['([','])']:(layer==='state'||layer==='provider')?['{{','}}']:(layer==='repository'||layer==='usecase')?['[',']']:['([','])'];
+      lines.push(mid(name)+shape[0]+'"'+mlabel(name)+'"'+shape[1]);
+    });
+    lines.push(mid(e.from)+' -->|"'+mlabel(e.method||e.relation)+'"| '+mid(e.to));
+  });
+  lines.push('classDef default fill:#ffffff,stroke:#c9c3b5,color:#1f1e1b');
+  return lines.join('\\n');
+}
 function show(id){
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id==='t_'+id));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t===id));
   history.replaceState(null,'','#'+id);
   const el = document.querySelector('#t_'+id+' .lazy');
   if(el && !el.dataset.done){ el.dataset.done=1; renderMermaid(el, el.dataset.kind==='nav' ? navDiagram() : overviewDiagram()); }
+  if(id==='dataflow'){
+    const flowEl=document.getElementById('dataflow-diagram');
+    if(flowEl && !flowEl.dataset.done){flowEl.dataset.done=1;renderMermaid(flowEl,dataFlowDiagram());}
+  }
 }
 function sevChip(s){ return `<span class="chip ${s==='critical'?'r':s==='warning'?'a':''}">${s}</span>` }
 
@@ -356,6 +389,19 @@ function build(){
   <h2>Models &amp; enums</h2><table><tr><th>Name</th><th>Kind</th><th>Values</th><th>File</th></tr>${D.models.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+(m.enum?'<span class="chip">enum</span>':'')+(m.stateClass?'<span class="chip">state/event</span>':'')+(m.freezed?'<span class="chip v">freezed</span>':'')+(m.json?'<span class="chip">json</span>':'')+'</td><td>'+esc((m.values||[]).join(', '))+'</td><td class="muted mono">'+esc(m.file)+'</td></tr>').join('') || '<tr><td colspan=4 class="muted">None found</td></tr>'}</table>
   <h2>Who talks to the backend</h2><div class="muted">Calls made from screens or state holders skip the repository layer — usually worth moving.</div><br>
   <table><tr><th>Called from</th><th>Layer</th><th>Kind</th><th>Target</th><th>Ops</th><th>File</th></tr>${D.backendCalls.map(c=>{const l=comps[c.owner]?.layer||'?';return `<tr><td>${esc(c.owner||'top-level')}</td><td>${l==='screen'?'<span class="chip a">screen</span>':l==='state'?'<span class="chip a">state</span>':esc(l)}</td><td>${esc(KIND_LABEL[c.kind]||c.kind)}</td><td><code>${esc(c.target)}</code></td><td>${chips(c.ops)}</td><td class="muted mono">${esc(c.file)}:${c.line}</td></tr>`}).join('') || '<tr><td colspan=6 class="muted">None found</td></tr>'}</table></section>`;
+
+  const flow = D.dataFlow || {nodes:[],edges:[]};
+  h += '<section class="tab" id="t_dataflow"><h1>Application data flow</h1>' +
+    '<div class="muted">Resolved links only: Screen → State → Use case / Repository → Remote data source → Backend. Missing links are not guessed.</div>' +
+    '<div class="cards"><div class="card"><b>'+flow.nodes.length+'</b><span>architecture components</span></div>' +
+    '<div class="card"><b>'+flow.edges.length+'</b><span>relationships</span></div>' +
+    '<div class="card"><b>'+flow.edges.filter(e=>e.relation===\'calls backend directly\').length+'</b><span>direct UI/state backend calls</span></div></div>' +
+    '<div class="diagram wide" id="dataflow-diagram"></div><h2>Relationships and evidence</h2>' +
+    '<input class="search" placeholder="Filter relationships…" oninput="filt(this, \'flow-edges\')">' +
+    '<table id="flow-edges"><tr><th>From</th><th>Layer</th><th>Relationship</th><th>To</th><th>Method</th><th>Evidence</th></tr>' +
+    (flow.edges.map(e=>{const n=flow.nodes.find(x=>x.name===e.from);return \'<tr><td><b>\'+esc(e.from)+\'</b></td><td>\'+esc(n?.layer||\'backend\')+\'</td><td>\'+esc(e.relation)+\'</td><td><code>\'+esc(e.to)+\'</code></td><td><code>\'+esc(e.method||\'\')+\'</code></td><td class="muted mono">\'+esc(e.file||\'\')+(e.line?\':\'+e.line:\'\')+\'</td></tr>\'}).join(\'\') || \'<tr><td colspan="6" class="muted">No provable relationships found</td></tr>\') +
+    '</table><h2>Backend call details</h2><table><tr><th>Owner</th><th>Method</th><th>Kind</th><th>Target</th><th>Operations</th><th>Evidence</th></tr>' +
+    D.backendCalls.map(c=>\'<tr><td>\'+esc(c.owner||\'top-level\')+\'</td><td><code>\'+esc(c.method||\'\')+\'</code></td><td>\'+esc(KIND_LABEL[c.kind]||c.kind)+\'</td><td><code>\'+esc(c.target)+\'</code></td><td>\'+chips(c.ops)+\'</td><td class="muted mono">\'+esc(c.file)+\':\'+c.line+\'</td></tr>\').join(\'\') + '</table></section>';
 
   h += `<section class="tab" id="t_backend"><h1>Backend</h1>`;
   if(sb && sb.present){
