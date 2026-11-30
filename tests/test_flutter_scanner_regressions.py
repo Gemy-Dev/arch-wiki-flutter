@@ -28,3 +28,43 @@ def test_firestore_snapshot_listener_is_a_read_operation():
     calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
 
     assert calls[0]['ops'] == ['snapshots']
+
+
+
+def test_flutter_root_requires_flutter_sdk_dependency(tmp_path):
+    pubspec = tmp_path / "pubspec.yaml"
+    pubspec.write_text(
+        "name: plain_dart\\n"
+        "description: A Flutter-inspired utility\\n"
+        "dependencies:\\n"
+        "  http: ^1.0.0\\n",
+        encoding="utf-8",
+    )
+
+    assert flutter_scan.find_flutter_root(str(tmp_path)) is None
+
+
+def test_flutter_root_accepts_flutter_sdk_dependency(tmp_path):
+    pubspec = tmp_path / "pubspec.yaml"
+    pubspec.write_text(
+        "name: sample_app\\n"
+        "dependencies:\\n"
+        "  flutter:\\n"
+        "    sdk: flutter\\n",
+        encoding="utf-8",
+    )
+
+    assert flutter_scan.find_flutter_root(str(tmp_path)) == str(tmp_path)
+
+
+def test_local_package_path_must_stay_inside_project_root(tmp_path):
+    project = tmp_path / "my_app"
+    sibling = tmp_path / "my_app_backup"
+    nested = project / "packages" / "shared"
+
+    project.mkdir()
+    sibling.mkdir()
+    nested.mkdir(parents=True)
+
+    assert flutter_scan._is_within(str(nested), str(project))
+    assert not flutter_scan._is_within(str(sibling), str(project))
