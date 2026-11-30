@@ -1294,7 +1294,7 @@ def scan_flutter(root, project_root=None):
         class_name = class_info['name']
         field_types = {}
         for match in re.finditer(
-                r'\b(?:final|late\s+final|late|var|[\w<>?, ]+)\s+([A-Z]\w*(?:<[^;={}]+>)?)\s+(\w+)\s*(?:[;=])',
+                r'\b(?:final|late\s+final|late|var)\s+([A-Z]\w*(?:<[^;={}]+>)?)\s+(\w+)\s*(?:[;=])',
                 class_body):
             field_type = re.match(r'[A-Z]\w*', match.group(1))
             if field_type:
