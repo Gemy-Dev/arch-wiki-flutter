@@ -825,3 +825,25 @@ def test_getx_find_links_to_get_put_registration(tmp_path):
                and binding["type"] == "TodoController"
                and binding["implementation"] == "TodoController"
                for binding in result["dependencyBindings"])
+
+
+def test_markdown_report_includes_di_bindings_and_screen_links():
+    data = {
+        "meta": {"displayName": "DI sample", "generatedAt": "today", "architectureStyle": "feature"},
+        "stack": {},
+        "stats": {"dartFiles": 1, "screens": 1, "stateHolders": 0, "repositories": 1},
+        "features": [],
+        "screens": [{"name": "TodoScreen", "diDependencies": ["TodoCubit"]}],
+        "dependencyBindings": [{
+            "framework": "flutter_bloc", "registration": "BlocProvider",
+            "type": "TodoCubit", "implementation": "TodoCubit",
+            "file": "lib/todo_screen.dart", "line": 10,
+        }],
+        "routes": [], "backend": {}, "findings": [], "models": [],
+    }
+    markdown = flutter_html.build_markdown(data)
+    assert "## Dependency injection" in markdown
+    assert "BlocProvider" in markdown and "TodoCubit" in markdown
+    assert "TodoScreen** DI dependencies" in markdown
+    assert "Dependency injection bindings" in flutter_html.PAGE
+    assert "D.dependencyBindings.map" in flutter_html.PAGE
