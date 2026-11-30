@@ -245,21 +245,66 @@ def parse_enums(src, nc, st):
 
 
 def _generic_args(text):
-    m = re.search(r'<(.+)>', text)
-    if not m:
+    """Extract the first balanced Dart type-argument list from source text.
+
+    A greedy angle-bracket regex consumes nested constructor calls in a full
+    invocation such as Provider<T>(create: ..., child: ...). Track nested type
+    arguments and function/record delimiters to split only top-level commas.
+    """
+    start = text.find('<')
+    if start == -1:
         return []
-    parts, depth, cur = [], 0, ''
-    for ch in m.group(1):
-        if ch == '<':
+
+    depth = 0
+    end = -1
+    for index in range(start, len(text)):
+        char = text[index]
+        if char == '<':
             depth += 1
-        elif ch == '>':
+        elif char == '>':
             depth -= 1
-        if ch == ',' and depth == 0:
-            parts.append(cur.strip()); cur = ''
+            if depth == 0:
+                end = index
+                break
+            if depth < 0:
+                return []
+    if end == -1:
+        return []
+
+    inner = text[start + 1:end]
+    parts = []
+    current = []
+    angle_depth = paren_depth = bracket_depth = brace_depth = 0
+    for char in inner:
+        if char == '<':
+            angle_depth += 1
+        elif char == '>':
+            angle_depth -= 1
+        elif char == '(':
+            paren_depth += 1
+        elif char == ')':
+            paren_depth -= 1
+        elif char == '[':
+            bracket_depth += 1
+        elif char == ']':
+            bracket_depth -= 1
+        elif char == '{':
+            brace_depth += 1
+        elif char == '}':
+            brace_depth -= 1
+
+        if (char == ',' and angle_depth == 0 and paren_depth == 0
+                and bracket_depth == 0 and brace_depth == 0):
+            value = ''.join(current).strip()
+            if value:
+                parts.append(value)
+            current = []
         else:
-            cur += ch
-    if cur.strip():
-        parts.append(cur.strip())
+            current.append(char)
+
+    value = ''.join(current).strip()
+    if value:
+        parts.append(value)
     return parts
 
 
@@ -1460,9 +1505,12 @@ def scan_flutter(root, project_root=None):
                 # AST field even though the complete invocation source retains
                 # them (including nested generic types).
                 if not type_arguments:
-                    type_arguments = _generic_args(
-                        creation.get('source') or creation_name
-                    )
+                    # Prefer the callee text (e.g. Provider<MyRepository>)
+                    # over the full argument list. Fall back to source for AST
+                    # shapes where the callee omits explicit type arguments.
+                    type_arguments = _generic_args(creation_name)
+                    if not type_arguments:
+                        type_arguments = _generic_args(creation.get('source') or '')
                 type_name = ', '.join(type_arguments)
                 if not implementation and not type_name and not name.startswith('Multi'):
                     continue
