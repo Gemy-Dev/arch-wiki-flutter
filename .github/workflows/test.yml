@@ -65,19 +65,6 @@ jobs:
           cd ../..
       - name: Clone real Flutter project
         run: git clone --depth 1 --branch "${{ matrix.ref }}" "https://github.com/${{ matrix.repository }}.git" /tmp/flutter-project
-      - name: Debug Dart AST navigation on the Smart Home fixture
-        if: matrix.name == 'Smart-Home-Animated-App-using-Flutter'
-        run: |
-          cd templates/dart_ast_analyzer
-          dart run bin/dart_ast_analyzer.dart /tmp/flutter-project/lib/features/home/presentation/widgets/smart_room_page_view.dart > /tmp/flutter-ast.json
-          cd ../..
-          python - <<'PY'
-          import json
-          data = json.loads(open("/tmp/flutter-ast.json").read())
-          parsed = next(iter(data.values()))
-          print("Raw AST navigation:", json.dumps(parsed.get("navigation", []), indent=2))
-          print("Raw AST invocations:", json.dumps(parsed.get("invocations", []), indent=2))
-          PY
       - name: Generate architecture artifacts
         run: |
           python templates/flutter_html.py /tmp/flutter-project
