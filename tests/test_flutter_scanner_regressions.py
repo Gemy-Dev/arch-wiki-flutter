@@ -256,3 +256,25 @@ def test_stripe_test_and_restricted_keys_are_reported(tmp_path):
     stripe_findings = [f for f in data['findings'] if f['title'] == 'Stripe secret key inside the app']
 
     assert len(stripe_findings) == 2
+
+
+def test_plain_bloc_state_and_event_classes_are_included_as_models(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: bloc_state_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "states.dart").write_text(
+        "class CounterState {}\n"
+        "class IncrementEvent {}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    state_models = {model['name'] for model in data['models'] if model.get('stateClass')}
+
+    assert state_models == {'CounterState', 'IncrementEvent'}
