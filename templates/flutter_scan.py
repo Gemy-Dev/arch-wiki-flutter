@@ -533,7 +533,7 @@ def _scan_ast_firebase_calls(ast):
         if firestore_enabled and method in {'collection', 'collectionGroup'} and (
             target in firestore_clients or target.startswith('FirebaseFirestore.instance')
         ) and literal:
-            parent = re.findall(r"""\\.collection\\(\\s*(['"])(.*?)\\1\\s*\\)""", target)
+            parent = re.findall(r"""\.collection\(\s*(['"])(.*?)\1\s*\)""", target)
             path_parts = [part[1] for part in parent] + [literal]
             path = '/{id}/'.join(path_parts)
             ops, _ = _ast_chain_operations(
