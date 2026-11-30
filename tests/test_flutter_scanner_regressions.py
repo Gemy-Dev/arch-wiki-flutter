@@ -1149,3 +1149,10 @@ def test_data_flow_links_screen_state_repository_remote_source_and_backend_metho
     assert call['method'] == 'loadOrders'
     assert any(edge['from'] == 'OrdersRemoteDataSource' and edge['to'] == 'rest:/orders'
                for edge in edges)
+
+
+
+def test_ast_method_context_preserves_full_method_identifier():
+    assert flutter_scan._ast_method_name('method:loadOrders@123') == 'loadOrders'
+    assert flutter_scan._ast_method_name('function:buildDashboard@456') == 'buildDashboard'
+    assert flutter_scan._ast_method_name('closure@789') is None

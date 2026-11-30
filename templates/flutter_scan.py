@@ -417,6 +417,12 @@ FS_OPS = ['get', 'set', 'add', 'update', 'delete', 'snapshots']
 
 
 
+def _ast_method_name(context):
+    """Return the full enclosing Dart method/function name from analyzer context."""
+    match = re.search(r'(?:method|function):([A-Za-z_$][A-Za-z0-9_$]*)', context or '')
+    return match.group(1) if match else None
+
+
 def _scan_ast_rest_calls(ast, imports, project_constants=None):
     """Extract Dio and package:http requests from Dart Analyzer invocation facts."""
     calls = []
@@ -2109,8 +2115,7 @@ def scan_flutter(root, project_root=None):
                         owner = (p['start'], p['name'])
             d = {k: v for k, v in call.items() if k not in ('pos', 'context')}
             context = call.get('context') or ''
-            method_match = re.search(r'(?:method|function):([A-Za-z_$][A-Za-z0-9_$]*)', context)
-            method_name = method_match.group(1) if method_match else None
+            method_name = _ast_method_name(context)
             if not method_name and owner:
                 owner_class = next((c for c in fi['classes'] if c['name'] == owner[1]
                                     and c['start'] <= call['pos'] <= c['end']), None)
