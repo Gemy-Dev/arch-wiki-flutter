@@ -745,3 +745,33 @@ def test_get_it_registration_is_exposed_as_dependency_binding(tmp_path):
                and binding["type"] == "TodoRepository"
                and binding["implementation"] == "TodoRepositoryImpl"
                for binding in bindings)
+
+
+def test_injectable_registration_and_getit_lookup_link_screen(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: injectable_lookup_app\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"; lib.mkdir()
+    (lib / "todo_repository.dart").write_text(
+        "abstract class TodoRepository {}\n"
+        "@LazySingleton()\n"
+        "class TodoRepositoryImpl implements TodoRepository {}\n",
+        encoding="utf-8",
+    )
+    (lib / "todo_screen.dart").write_text(
+        "import 'todo_repository.dart';\n"
+        "class TodoScreen extends StatelessWidget {\n"
+        "  final getIt = GetIt.instance;\n"
+        "  void load() { final repo = getIt<TodoRepository>(); }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    result = flutter_scan.scan_flutter(str(tmp_path))
+    screen = next(item for item in result["screens"] if item["name"] == "TodoScreen")
+    assert "TodoRepositoryImpl" in screen["diDependencies"]
+    assert "TodoRepositoryImpl" in screen["uses"]
+    assert any(binding["framework"] == "injectable"
+               and binding["type"] == "TodoRepository"
+               and binding["implementation"] == "TodoRepositoryImpl"
+               for binding in result["dependencyBindings"])
