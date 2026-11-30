@@ -376,21 +376,21 @@ def test_route_constants_are_resolved_across_dart_files(tmp_path):
     lib = tmp_path / "lib"
     lib.mkdir()
     (lib / "app_routes.dart").write_text(
-        "class AppRoutes {\\n"
-        "  static const home = '/home';\\n"
-        "}\\n",
+        "class AppRoutes {\n"
+        "  static const home = '/home';\n"
+        "}\n",
         encoding="utf-8",
     )
     (lib / "router.dart").write_text(
-        "final router = GoRouter(routes: [\\n"
-        "  GoRoute(path: AppRoutes.home, builder: (context, state) => const HomeScreen()),\\n"
+        "final router = GoRouter(routes: [\n"
+        "  GoRoute(path: AppRoutes.home, builder: (context, state) => const HomeScreen()),\n"
         "]);",
         encoding="utf-8",
     )
     (lib / "dashboard_screen.dart").write_text(
-        "class DashboardScreen extends StatelessWidget {\\n"
-        "  void open() { context.go(AppRoutes.home); }\\n"
-        "}\\n"
+        "class DashboardScreen extends StatelessWidget {\n"
+        "  void open() { context.go(AppRoutes.home); }\n"
+        "}\n"
         "class HomeScreen extends StatelessWidget {}",
         encoding="utf-8",
     )
