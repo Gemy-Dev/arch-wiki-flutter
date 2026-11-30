@@ -1498,6 +1498,16 @@ def scan_flutter(root, project_root=None):
                     for provider_file in file_infos:
                         if provider_file['path'] != fi['path'] and provider_file['path'] not in fi['importPaths']:
                             continue
+                        generated = next((p for p in provider_file['providers']
+                                        if p.get('type') == '@riverpod' and p['name'] == provider_name), None)
+                        if generated:
+                            generated_source = provider_file['nc'][generated['start']:generated['start'] + 900]
+                            generated_target = re.search(r'=>\\s*(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', generated_source)
+                            if not generated_target:
+                                generated_target = re.search(r'\\breturn\\s+(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', generated_source)
+                            if generated_target:
+                                provider_targets.extend(refs(generated_target.group(1), c['name'], fi))
+                                continue
                         provider_decl = re.compile(
                             r'\b(?:final|const|var|late\s+final)\s+' + re.escape(provider_name)
                             + r'\s*=\s*\w*Provider\s*<([^>]+)>\s*\('
