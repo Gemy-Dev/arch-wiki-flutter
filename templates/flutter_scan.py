@@ -630,7 +630,7 @@ NAV_RE = [
 
 
 
-def scan_navigation_ast(invocations):
+def scan_navigation_ast(invocations, known_classes=None):
     """Build navigation edges from Dart AST call expressions, not source regex."""
     out = []
     route_methods = {
@@ -655,7 +655,8 @@ def scan_navigation_ast(invocations):
         targets = []
         for constructor in constructors:
             name = (constructor.get('name') or '').split('<', 1)[0].split('.')[-1]
-            if name and (name.endswith(('Screen', 'Page', 'View')) or name.endswith('Route')):
+            if (name and (name.endswith(('Screen', 'Page', 'View')) or name.endswith('Route'))
+                    and (known_classes is None or name in known_classes)):
                 targets.append(name)
         # The first matching destination constructor is the closest route target
         # in common Navigator/PageRouteBuilder patterns.
@@ -1276,8 +1277,7 @@ def scan_flutter(root, project_root=None):
         calls = scan_calls(nc, st, has)
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
                 'calls': calls, 'enums': enums, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
-                'nav': (scan_navigation_ast(ast.get('navigation', [])) if ast_ok
-                        else scan_navigation(nc)), 'loc': src.count('\n') + 1,
+                'nav': (ast.get('navigation', []) if ast_ok else scan_navigation(nc)), 'loc': src.count('\n') + 1,
                 'imports': (ast.get('imports', []) if ast_ok else re.findall(r'import\s+[\'"]([^\'"]+)', nc)),
                 'ast': ast if ast_ok else None,
                 'packageRoot': (os.path.relpath(local_pkgs[pkg], root).replace('\\', '/') + '/lib') if pkg else 'lib'}
@@ -1339,6 +1339,11 @@ def scan_flutter(root, project_root=None):
             if cls.get('kind') == 'state' and cls.get('sub') == 'Riverpod generator':
                 symbol_index.setdefault(lower_camel(cls['name']) + 'Provider', []).append(
                     {'kind': 'provider', 'path': fi['path']})
+
+    known_class_names = {c['name'] for fi in file_infos for c in fi['classes']}
+    for fi in file_infos:
+        if fi.get('ast') is not None:
+            fi['nav'] = scan_navigation_ast(fi['nav'], known_class_names)
 
     ident_re = re.compile(r'\b[A-Za-z_]\w*\b')
     interesting_kinds = {'state', 'repository', 'usecase', 'provider', 'model', 'screen'}
