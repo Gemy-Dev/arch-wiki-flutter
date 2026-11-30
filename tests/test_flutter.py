@@ -62,3 +62,46 @@ def test_dart_lexer_interpolation():
     src = "final a = 'x ${m['k']} }'; class A { void f() { print(\"}\"); } }\nclass B {}"
     nc, st = flutter_scan.strip_dart(src)
     assert [c['name'] for c in flutter_scan.parse_classes(src, nc, st)] == ['A', 'B']
+
+
+
+def test_ast_navigation_detects_nested_page_route_builder_target():
+    calls = [{
+        "method": "push",
+        "target": "Navigator.of(context)",
+        "offset": 120,
+        "arguments": ["PageRouteBuilder(pageBuilder: (_, __, ___) => FadeTransition(child: RoomDetailScreen()))"],
+        "destinationConstructors": [
+            {"name": "PageRouteBuilder", "offset": 130},
+            {"name": "FadeTransition", "offset": 170},
+            {"name": "RoomDetailScreen", "offset": 190},
+        ],
+    }]
+
+    assert flutter_scan.scan_navigation_ast(calls) == [
+        ("class", "RoomDetailScreen", 120)
+    ]
+
+
+def test_ast_navigation_detects_widget_push_and_named_route():
+    calls = [
+        {
+            "method": "push",
+            "target": "context",
+            "offset": 12,
+            "arguments": ["const DownloadsPage()"],
+            "destinationConstructors": [{"name": "DownloadsPage", "offset": 20}],
+        },
+        {
+            "method": "pushNamed",
+            "target": "Navigator.of(context)",
+            "offset": 80,
+            "arguments": ["'/downloads'"],
+            "destinationConstructors": [],
+        },
+    ]
+
+    assert flutter_scan.scan_navigation_ast(calls) == [
+        ("class", "DownloadsPage", 12),
+        ("path", "/downloads", 80),
+    ]

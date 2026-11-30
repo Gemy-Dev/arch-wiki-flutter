@@ -13,6 +13,8 @@ import datetime
 import json
 import os
 import re
+import shutil
+import subprocess
 
 SKIP_DIRS = {'.dart_tool', 'build', '.git', '.idea', '.vscode', 'node_modules', 'ios', 'android',
              'macos', 'linux', 'windows', 'web', '.fvm', '.symlinks', 'Pods', 'coverage', '.firebase'}
@@ -243,21 +245,66 @@ def parse_enums(src, nc, st):
 
 
 def _generic_args(text):
-    m = re.search(r'<(.+)>', text)
-    if not m:
+    """Extract the first balanced Dart type-argument list from source text.
+
+    A greedy angle-bracket regex consumes nested constructor calls in a full
+    invocation such as Provider<T>(create: ..., child: ...). Track nested type
+    arguments and function/record delimiters to split only top-level commas.
+    """
+    start = text.find('<')
+    if start == -1:
         return []
-    parts, depth, cur = [], 0, ''
-    for ch in m.group(1):
-        if ch == '<':
+
+    depth = 0
+    end = -1
+    for index in range(start, len(text)):
+        char = text[index]
+        if char == '<':
             depth += 1
-        elif ch == '>':
+        elif char == '>':
             depth -= 1
-        if ch == ',' and depth == 0:
-            parts.append(cur.strip()); cur = ''
+            if depth == 0:
+                end = index
+                break
+            if depth < 0:
+                return []
+    if end == -1:
+        return []
+
+    inner = text[start + 1:end]
+    parts = []
+    current = []
+    angle_depth = paren_depth = bracket_depth = brace_depth = 0
+    for char in inner:
+        if char == '<':
+            angle_depth += 1
+        elif char == '>':
+            angle_depth -= 1
+        elif char == '(':
+            paren_depth += 1
+        elif char == ')':
+            paren_depth -= 1
+        elif char == '[':
+            bracket_depth += 1
+        elif char == ']':
+            bracket_depth -= 1
+        elif char == '{':
+            brace_depth += 1
+        elif char == '}':
+            brace_depth -= 1
+
+        if (char == ',' and angle_depth == 0 and paren_depth == 0
+                and bracket_depth == 0 and brace_depth == 0):
+            value = ''.join(current).strip()
+            if value:
+                parts.append(value)
+            current = []
         else:
-            cur += ch
-    if cur.strip():
-        parts.append(cur.strip())
+            current.append(char)
+
+    value = ''.join(current).strip()
+    if value:
+        parts.append(value)
     return parts
 
 
@@ -625,6 +672,81 @@ NAV_RE = [
     (re.compile(r'\.(?:go|push|replace)\(\s*(?:const\s+)?([A-Z]\w*Route)\s*\([^)]*\)\.location'), 'class'),
     (re.compile(r'\.(?:push|replace|navigate)\(\s*(?:const\s+)?([A-Z]\w+)Route\s*\('), 'autoroute'),
 ]
+
+
+
+def scan_navigation_ast(invocations, known_classes=None):
+    """Build navigation edges from Dart AST call expressions, not source regex."""
+    out = []
+    route_methods = {
+        'push', 'pushReplacement', 'pushAndRemoveUntil', 'pushNamed',
+        'pushReplacementNamed', 'pushNamedAndRemoveUntil', 'popAndPushNamed',
+        'go', 'goNamed', 'replace', 'replaceNamed', 'navigate',
+        'to', 'off', 'offAll', 'toNamed', 'offNamed', 'offAllNamed',
+    }
+    for call in invocations:
+        method = call.get('method')
+        if method not in route_methods:
+            continue
+        args = call.get('arguments') or []
+        if method.endswith('Named') or method in ('pushNamed', 'pushReplacementNamed',
+                                                   'pushNamedAndRemoveUntil', 'popAndPushNamed'):
+            if args:
+                value = args[0].strip()
+                if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
+                    out.append(('path', value[1:-1], call.get('offset', 0)))
+            continue
+        constructors = call.get('destinationConstructors') or []
+        targets = []
+        for constructor in constructors:
+            name = (constructor.get('name') or '').split('<', 1)[0].split('.')[-1]
+            if (name and (name.endswith(('Screen', 'Page', 'View')) or name.endswith('Route'))
+                    and (known_classes is None or name in known_classes)):
+                targets.append(name)
+        # The first matching destination constructor is the closest route target
+        # in common Navigator/PageRouteBuilder patterns.
+        if targets:
+            kind = 'autoroute' if targets[0].endswith('Route') else 'class'
+            out.append((kind, targets[0], call.get('offset', 0)))
+    return out
+
+
+def _run_dart_ast(root, paths):
+    """Run the bundled Dart Analyzer frontend once for all project Dart files.
+
+    A missing Dart SDK or an unavailable analyzer dependency deliberately falls
+    back to the legacy parser so Python-only installations remain usable.
+    """
+    dart = shutil.which('dart')
+    tool_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dart_ast_analyzer')
+    if not dart or not os.path.isfile(os.path.join(tool_dir, 'pubspec.yaml')):
+        return {}, 'regex-fallback', 'Dart SDK or bundled analyzer tool unavailable'
+    try:
+        if not os.path.isfile(os.path.join(tool_dir, '.dart_tool', 'package_config.json')):
+            setup = subprocess.run([dart, 'pub', 'get'], cwd=tool_dir, capture_output=True,
+                                   text=True, timeout=180)
+            if setup.returncode:
+                return {}, 'regex-fallback', (setup.stderr or setup.stdout).strip()[-1200:]
+        result = subprocess.run(
+            [dart, 'run', 'bin/dart_ast_analyzer.dart', '--stdin'],
+            cwd=tool_dir, input='\n'.join(os.path.abspath(p) for p in paths) + '\n',
+            capture_output=True, text=True, timeout=240
+        )
+        if result.returncode:
+            return {}, 'regex-fallback', (result.stderr or result.stdout).strip()[-1200:]
+        payload = json.loads(result.stdout)
+        if not isinstance(payload, dict):
+            raise ValueError('Dart Analyzer returned a non-object payload')
+        failures = [path for path, item in payload.items() if item.get('error')]
+        parse_errors = [path for path, item in payload.items() if item.get('parseErrors')]
+        warnings = []
+        if failures:
+            warnings.append(f'{len(failures)} Dart file(s) failed AST parsing; regex fallback used for those files')
+        if parse_errors:
+            warnings.append(f'{len(parse_errors)} Dart file(s) contain syntax diagnostics; recovered AST may be partial')
+        return payload, 'dart-analyzer-ast', '; '.join(warnings) or None
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, ValueError) as exc:
+        return {}, 'regex-fallback', str(exc)[:1200]
 
 
 def scan_navigation(nc):
@@ -1148,17 +1270,21 @@ def scan_flutter(root, project_root=None):
 
     has = {'supabase': 'Supabase' in stack['backend'], 'firebase': 'Firebase' in stack['backend']}
     files = [(p, None) for p in _walk_dart(root)]
+    
     for name, pr in sorted(local_pkgs.items()):
         files += [(p, name) for p in _walk_dart(pr)]
     use_dirs = any(re.search(r'/lib/(?:\w+/)*?(?:features?|modules?)/', f.replace('\\', '/')) for f, _ in files)
 
     file_infos, symbols = [], {}
+    ast_results, dart_parser, dart_parser_warning = _run_dart_ast(root, [p for p, _ in files])
     for path, pkg in files:
         rel = os.path.relpath(path, root).replace('\\', '/')
         src = _read(path)
         nc, st = strip_dart(src)
-        classes = parse_classes(src, nc, st)
-        enums = parse_enums(src, nc, st)
+        ast = ast_results.get(os.path.abspath(path), {})
+        ast_ok = isinstance(ast, dict) and bool(ast) and not ast.get('error')
+        classes = ast.get('classes', []) if ast_ok else parse_classes(src, nc, st)
+        enums = ast.get('enums', []) if ast_ok else parse_enums(src, nc, st)
         providers = []
         for m in VALUE_NOTIFIER_RE.finditer(nc):
             providers.append({'name': m.group(2), 'type': 'ValueNotifier', 'modifiers': [],
@@ -1203,8 +1329,10 @@ def scan_flutter(root, project_root=None):
         calls = scan_calls(nc, st, has)
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
                 'calls': calls, 'enums': enums, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
-                'nav': scan_navigation(nc), 'loc': src.count('\n') + 1,
-                'imports': re.findall(r'import\s+[\'"]([^\'"]+)', nc), 'packageRoot': (os.path.relpath(local_pkgs[pkg], root).replace('\\', '/') + '/lib') if pkg else 'lib'}
+                'nav': (ast.get('navigation', []) if ast_ok else scan_navigation(nc)), 'loc': src.count('\n') + 1,
+                'imports': (ast.get('imports', []) if ast_ok else re.findall(r'import\s+[\'"]([^\'"]+)', nc)),
+                'ast': ast if ast_ok else None,
+                'packageRoot': (os.path.relpath(local_pkgs[pkg], root).replace('\\', '/') + '/lib') if pkg else 'lib'}
         file_infos.append(info)
         for c in classes:
             kind, sub = classify(c, rel)
@@ -1263,6 +1391,11 @@ def scan_flutter(root, project_root=None):
             if cls.get('kind') == 'state' and cls.get('sub') == 'Riverpod generator':
                 symbol_index.setdefault(lower_camel(cls['name']) + 'Provider', []).append(
                     {'kind': 'provider', 'path': fi['path']})
+
+    known_class_names = {c['name'] for fi in file_infos for c in fi['classes']}
+    for fi in file_infos:
+        if fi.get('ast') is not None:
+            fi['nav'] = scan_navigation_ast(fi['nav'], known_class_names)
 
     ident_re = re.compile(r'\b[A-Za-z_]\w*\b')
     interesting_kinds = {'state', 'repository', 'usecase', 'provider', 'model', 'screen'}
@@ -1347,6 +1480,85 @@ def scan_flutter(root, project_root=None):
         """Extract explicit DI/provider bindings without guessing widget ancestry."""
         source, struct = fi['nc'], fi['st']
         found = []
+        ast = fi.get('ast')
+        if ast is not None:
+            provider_names = {
+                'BlocProvider', 'RepositoryProvider', 'Provider', 'ChangeNotifierProvider',
+                'ListenableProvider', 'ValueListenableProvider', 'FutureProvider',
+                'StreamProvider', 'MultiBlocProvider', 'MultiRepositoryProvider', 'MultiProvider'
+            }
+            for creation in ast.get('creations', []):
+                name = (creation.get('name') or '').split('<', 1)[0].split('.')[-1]
+                if name not in provider_names:
+                    continue
+                named = creation.get('namedConstructorTargets') or {}
+                targets = named.get('create') or []
+                implementation = next((t.get('name') for t in targets
+                                      if t.get('name') and t.get('name')[0].isupper()), None)
+                wrapped = sorted({t.get('name') for t in (named.get('child') or [])
+                                 if t.get('name') and t.get('name').endswith('Screen')})
+                creation_name = creation.get('name') or ''
+                type_arguments = creation.get('typeArguments') or []
+                # Parse-only Dart AST can represent generic constructor-like
+                # calls as FunctionExpressionInvocation. In that shape the
+                # explicit type arguments may be absent from the dedicated
+                # AST field even though the complete invocation source retains
+                # them (including nested generic types).
+                if not type_arguments:
+                    # Prefer the callee text (e.g. Provider<MyRepository>)
+                    # over the full argument list. Fall back to source for AST
+                    # shapes where the callee omits explicit type arguments.
+                    type_arguments = _generic_args(creation_name)
+                    if not type_arguments:
+                        type_arguments = _generic_args(creation.get('source') or '')
+                type_name = ', '.join(type_arguments)
+                if not implementation and not type_name and not name.startswith('Multi'):
+                    continue
+                found.append({
+                    'framework': 'flutter_bloc' if name in ('BlocProvider', 'RepositoryProvider',
+                                                             'MultiBlocProvider', 'MultiRepositoryProvider')
+                                else 'provider',
+                    'registration': name, 'type': type_name, 'implementation': implementation,
+                    'wrappedScreens': wrapped, 'file': fi['path'],
+                    'line': creation.get('line', 0), 'feature': fi['feature']
+                })
+            registration_methods = {
+                'registerSingleton', 'registerLazySingleton', 'registerFactory',
+                'registerFactoryAsync', 'registerSingletonAsync'
+            }
+            for call in ast.get('invocations', []):
+                method = call.get('method')
+                if method not in registration_methods:
+                    continue
+                named = call.get('namedConstructorTargets') or {}
+                targets = named.get('instance') or []
+                if not targets:
+                    targets = call.get('destinationConstructors') or []
+                implementation = next((t.get('name') for t in targets
+                                      if t.get('name') and t.get('name')[0].isupper()), None)
+                type_arguments = call.get('typeArguments') or []
+                type_name = ', '.join(type_arguments)
+                found.append({
+                    'framework': 'get_it', 'registration': method, 'type': type_name,
+                    'implementation': implementation, 'wrappedScreens': [],
+                    'file': fi['path'], 'line': call.get('line', 0), 'feature': fi['feature']
+                })
+            injectable_annotations = {'injectable', 'Injectable', 'singleton', 'Singleton',
+                                      'lazySingleton', 'LazySingleton', 'factory', 'Factory'}
+            for cls in fi['classes']:
+                matched = set(cls.get('annotations', [])) & injectable_annotations
+                if not matched:
+                    continue
+                declaration = ' '.join((cls.get('extends', ''), cls.get('implements', '')))
+                interface = next((symbol for symbol in declaration.replace(',', ' ').split()
+                                  if symbol and symbol[0].isupper()), None)
+                found.append({
+                    'framework': 'injectable', 'registration': sorted(matched)[0],
+                    'type': interface or cls['name'], 'implementation': cls['name'],
+                    'wrappedScreens': [], 'file': fi['path'], 'line': cls['line'],
+                    'feature': fi['feature']
+                })
+            return found
         provider_names = (
             'BlocProvider', 'RepositoryProvider', 'Provider', 'ChangeNotifierProvider',
             'ListenableProvider', 'ValueListenableProvider', 'FutureProvider',
@@ -1838,7 +2050,10 @@ def scan_flutter(root, project_root=None):
         'generatedAt': datetime.date.today().isoformat(), 'dartSdk': pub['sdk'], 'flutterSdk': pub['flutterSdk'],
         'appRoot': os.path.relpath(root, project_root).replace('\\', '/') if root != project_root else '.',
         'architectureStyle': 'feature-first' if use_dirs else 'layer-first',
+        'dartParser': dart_parser,
     }
+    if dart_parser_warning:
+        meta['dartParserWarning'] = dart_parser_warning
     stats = {'dartFiles': len(file_infos), 'loc': sum(f['loc'] for f in file_infos), 'screens': len(screens),
              'stateHolders': len(states), 'providers': len(providers_out), 'repositories': len(repos),
              'models': len(models), 'widgets': widgets, 'routes': len(routes), 'backendCalls': len(calls_out),

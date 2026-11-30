@@ -58,8 +58,10 @@ It writes three files to `docs/architecture/`:
 | `architecture.json` | tools / deep lookups | everything, with file:line for each item |
 | `architecture.html` | humans | dashboard: overview diagram, per-feature flow diagrams, navigation map, state, data layer, backend, security review, AI review prompts |
 
-What it detects (regex-based, no Dart analyzer needed — treat it as a map, not ground truth):
+What it detects (Dart source is parsed with the bundled Dart Analyzer AST when a Dart SDK is available; a clearly marked regex fallback remains for Python-only environments. Treat all static analysis as a map, not ground truth):
 
+- **Dart structure**: classes, inheritance, mixins, interfaces, annotations, enums, imports and imperative navigation are extracted from the Dart AST. The scanner uses `templates/dart_ast_analyzer/` (Analyzer 6.4.1); run `dart pub get` there once, or let the scanner bootstrap dependencies. Without `dart`, it records `regex-fallback` in `meta.dartParser`.
+- **DI/provider wiring**: Provider / BlocProvider / RepositoryProvider registrations, GetIt registrations and Injectable annotations use AST facts when parsing succeeds. Generic service types and concrete constructor targets are kept separate; legacy Regex extraction is used only when AST parsing is unavailable for that file.
 - **Stack** from `pubspec.yaml` (+ local `path:` packages): state management, backend, routing, DI, network, storage, codegen, payments, notifications.
 - **Features**: `lib/features/<x>/`, `lib/modules/<x>/`, `lib/<x>/{bloc,view}/`, `lib/{pages,providers,services}/<x>/` or file-name stems for flat layouts; local path packages become their own feature.
 - **Screens**: widgets named `*Screen|*Page|*View`, `@RoutePage()` classes, route targets, or widgets whose build returns a `Scaffold`.

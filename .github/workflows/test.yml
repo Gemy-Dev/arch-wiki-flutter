@@ -53,6 +53,51 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Verify Dart AST analyzer tool
+        run: |
+          cd templates/dart_ast_analyzer
+          dart pub get
+          dart analyze
+          dart run bin/dart_ast_analyzer.dart ../../tests/fixtures/flutter_navigator_ast/navigation.dart > /tmp/flutter-navigation-ast.json
+          python - <<'PY'
+          import json
+          data = next(iter(json.load(open("/tmp/flutter-navigation-ast.json")).values()))
+          calls = data["navigation"]
+          assert any(call["method"] == "push" and any(
+              item["name"].startswith("DownloadsPage") for item in call["destinationConstructors"]
+          ) for call in calls), calls
+          assert any(call["method"] == "pushNamed" and call["arguments"][0] == "'/downloads'"
+                     for call in calls), calls
+          PY
+          python - <<'PY'
+          import sys
+          from pathlib import Path
+          repo_root = Path.cwd().parents[1]
+          sys.path.insert(0, str(repo_root / "templates"))
+          from flutter_scan import scan_flutter
+
+          fixture = repo_root / "tests/fixtures/flutter_di_ast"
+          data = scan_flutter(str(fixture))
+          bindings = data["dependencyBindings"]
+          assert any(
+              b["framework"] == "get_it" and b["type"] == "MyRepository"
+              and b["implementation"] == "MyRepository" for b in bindings
+          ), bindings
+          assert any(
+              b["registration"] == "Provider" and b["type"] == "MyRepository"
+              and b["implementation"] == "MyRepository" for b in bindings
+          ), bindings
+          assert any(
+              b["registration"] == "BlocProvider" and b["type"] == "SampleCubit"
+              and b["implementation"] == "SampleCubit" for b in bindings
+          ), bindings
+          print("AST DI/provider fixture passed:", bindings)
+          PY
+          cd ../..
       - name: Clone real Flutter project
         run: git clone --depth 1 --branch "${{ matrix.ref }}" "https://github.com/${{ matrix.repository }}.git" /tmp/flutter-project
       - name: Generate architecture artifacts
@@ -67,6 +112,7 @@ jobs:
           data = json.loads((root / "architecture.json").read_text())
           assert data["meta"]["mode"] == "flutter"
           assert data["stats"]["dartFiles"] > 0
+          assert data["meta"].get("dartParser") == "dart-analyzer-ast", data["meta"].get("dartParserWarning")
           if data["meta"]["displayName"] == "Smart Home Animation":
               screens = {screen["name"]: screen for screen in data["screens"]}
               assert "HomeScreen" in screens and "RoomDetailScreen" in screens
