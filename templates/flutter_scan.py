@@ -971,7 +971,7 @@ NAME_SUFFIXES = r'[_.](screen|page|view|body|cubit|bloc|state|event|provider|pro
                 r'view_model|viewmodel|store|repository_impl|repository|repo|service|model|entity|' \
                 r'remote_data_source|local_data_source|remote_datasource|local_datasource|data_source|datasource|' \
                 r'usecase|use_case|api|client|widget|dto|routes?|interface|impl|utils?|helper|extension|constants?)$'
-SHARED = {'core', 'common', 'shared', 'utils', 'util', 'config', 'constants', 'theme', 'helpers', 'di', 'l10n',
+SHARED = {'core', 'common', 'shared', 'utils', 'util', 'config', 'constants', 'theme', 'helpers', 'di', 'http', 'l10n',
           'generated', 'gen', 'routes', 'router', 'routing', 'app', 'widgets', 'services', 'network'}
 
 
