@@ -1351,43 +1351,43 @@ def scan_flutter(root, project_root=None):
             'ListenableProvider', 'ValueListenableProvider', 'FutureProvider',
             'StreamProvider'
         )
-        provider_re = re.compile(r'\\b(' + '|'.join(provider_names) + r')\\s*(?:<([^>]+)>)?\\s*\\(')
+        provider_re = re.compile(r'\b(' + '|'.join(provider_names) + r')\s*(?:<([^>]+)>)?\s*\(')
         for match in provider_re.finditer(struct):
             close = match_brace(struct, match.end() - 1, '(', ')')
             body = source[match.start():close + 1]
-            created = re.search(r'=>\\s*(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', body)
+            created = re.search(r'=>\s*(?:\w+\.)?([A-Z]\w*)\s*\(', body)
             if not created:
-                created = re.search(r'\\bcreate\\s*:\\s*(?:\\([^)]*\\)|\\w+)\\s*=>\\s*([A-Z]\\w*)\\s*\\(', body)
+                created = re.search(r'\bcreate\s*:\s*(?:\([^)]*\)|\w+)\s*=>\s*([A-Z]\w*)\s*\(', body)
             implementation = created.group(1) if created else None
-            wrapped = sorted(set(re.findall(r'\\bchild\\s*:\\s*([A-Z]\\w*Screen)\\s*\\(', body)))
+            wrapped = sorted(set(re.findall(r'\bchild\s*:\s*([A-Z]\w*Screen)\s*\(', body)))
             if not implementation and not match.group(2):
                 continue
             found.append({
                 'framework': 'flutter_bloc' if match.group(1) in ('BlocProvider', 'RepositoryProvider') else 'provider',
                 'registration': match.group(1), 'type': (match.group(2) or '').strip(),
                 'implementation': implementation, 'wrappedScreens': wrapped,
-                'file': fi['path'], 'line': fi['src'].count('\\n', 0, match.start()) + 1,
+                'file': fi['path'], 'line': fi['src'].count('\n', 0, match.start()) + 1,
                 'feature': fi['feature']
             })
         # GetIt service-locator registrations. Keep registration and concrete
         # implementation separate; generic type is not assumed to be concrete.
         getit_re = re.compile(
-            r'\\b(?:GetIt\\.I|GetIt\\.instance|\\w+|getIt)\\s*\\.\\s*'
+            r'\b(?:GetIt\.I|GetIt\.instance|\w+|getIt)\s*\.\s*'
             r'(registerSingleton|registerLazySingleton|registerFactory|registerFactoryAsync|registerSingletonAsync)'
-            r'\\s*(?:<([^>]+)>)?\\s*\\('
+            r'\s*(?:<([^>]+)>)?\s*\('
         )
         for match in getit_re.finditer(struct):
             close = match_brace(struct, match.end() - 1, '(', ')')
             body = source[match.start():close + 1]
-            created = re.search(r'=>\\s*(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', body)
+            created = re.search(r'=>\s*(?:\w+\.)?([A-Z]\w*)\s*\(', body)
             if not created:
-                created = re.search(r'\\b([A-Z]\\w*)\\s*\\(', body)
+                created = re.search(r'\b([A-Z]\w*)\s*\(', body)
             found.append({
                 'framework': 'get_it', 'registration': match.group(1),
                 'type': (match.group(2) or '').strip(),
                 'implementation': created.group(1) if created else None,
                 'wrappedScreens': [], 'file': fi['path'],
-                'line': fi['src'].count('\\n', 0, match.start()) + 1,
+                'line': fi['src'].count('\n', 0, match.start()) + 1,
                 'feature': fi['feature']
             })
         return found
