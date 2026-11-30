@@ -390,7 +390,20 @@ def scan_calls(nc, st, has):
         # without a preceding collection('users') call.
         for m in re.finditer(r'\.doc\(\s*([\'"])([^\'"]+)\1\s*\)', nc):
             prefix = nc[max(0, m.start() - 180):m.start()]
-            if re.search(r'\.collection(?:Group)?\(\s*[\'"][^\'"]+[\'"]\s*\)(?:\s*\.doc\([^)]*\))*\s*
+            if re.search(r'\.collection(?:Group)?\(\s*[\'"][^\'"]+[\'"]\s*\)(?:\s*\.doc\([^)]*\))*\s*$', prefix):
+                continue
+            segments = [part for part in m.group(2).strip('/').split('/') if part]
+            if not segments or len(segments) % 2:
+                continue
+            normalized = list(segments)
+            normalized[1::2] = ['{id}'] * len(normalized[1::2])
+            document_path = '/'.join(normalized)
+            collection_path = '/'.join(normalized[:-1])
+            chain = _chain(st, nc, m.end())
+            add('collection', collection_path, _ops(chain, FS_OPS) or ['ref'], m.start(),
+                {'document': document_path, 'group': False})
+
+        for m in re.finditer(r'httpsCallable(?:FromUrl)?\(\s*[\'"]([^\'"]+)', nc):
             add('cloudFunction', m.group(1), [], m.start())
         for m in re.finditer(r'(FirebaseStorage[\w\.\(\)]*|storage[\w\.\(\)]*)\.ref\(\s*[\'"]?([^\'")]*)', nc):
             add('storage', m.group(2) or '/', [], m.start())
