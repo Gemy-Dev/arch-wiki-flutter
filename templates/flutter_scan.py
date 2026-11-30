@@ -423,6 +423,20 @@ def _ast_method_name(context):
     return match.group(1) if match else None
 
 
+def _fallback_method_name(source):
+    """Infer a method name from the closest method declaration in a source prefix."""
+    candidate_name = None
+    for source_line in source.splitlines():
+        line = source_line.strip()
+        if '(' not in line or ')' not in line or '{' not in line:
+            continue
+        candidate = line.split('(', 1)[0].split()
+        candidate = candidate[-1] if candidate else ''
+        if candidate.isidentifier() and candidate not in {'if', 'for', 'while', 'switch', 'catch'}:
+            candidate_name = candidate
+    return candidate_name
+
+
 def _scan_ast_rest_calls(ast, imports, project_constants=None):
     """Extract Dio and package:http requests from Dart Analyzer invocation facts."""
     calls = []
@@ -2116,19 +2130,12 @@ def scan_flutter(root, project_root=None):
             d = {k: v for k, v in call.items() if k not in ('pos', 'context')}
             context = call.get('context') or ''
             method_name = _ast_method_name(context)
-            if not method_name and owner:
+            if (not method_name or len(method_name) == 1) and owner:
                 owner_class = next((c for c in fi['classes'] if c['name'] == owner[1]
                                     and c['start'] <= call['pos'] <= c['end']), None)
                 if owner_class:
                     prefix = fi['src'][owner_class['start']:call['pos']]
-                    for source_line in prefix.splitlines():
-                        line = source_line.strip()
-                        if '(' not in line or ')' not in line or '{' not in line:
-                            continue
-                        candidate = line.split('(', 1)[0].split()
-                        candidate = candidate[-1] if candidate else ''
-                        if candidate.isidentifier() and candidate not in {'if', 'for', 'while', 'switch', 'catch'}:
-                            method_name = candidate
+                    method_name = _fallback_method_name(prefix) or method_name
             d.update({'file': fi['path'], 'line': fi['src'].count('\\n', 0, call['pos']) + 1,
                       'owner': owner[1] if owner else None, 'feature': fi['feature'],
                       'method': method_name})

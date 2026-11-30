@@ -1156,3 +1156,9 @@ def test_ast_method_context_preserves_full_method_identifier():
     assert flutter_scan._ast_method_name('method:loadOrders@123') == 'loadOrders'
     assert flutter_scan._ast_method_name('function:buildDashboard@456') == 'buildDashboard'
     assert flutter_scan._ast_method_name('closure@789') is None
+
+
+
+def test_fallback_method_name_reads_multiline_typed_declaration():
+    source = '''class ClientRemoteDataSource {\n  Future<List<ClientModel>> getClients() async {\n    return <ClientModel>[];\n  }\n'''
+    assert flutter_scan._fallback_method_name(source) == 'getClients'
