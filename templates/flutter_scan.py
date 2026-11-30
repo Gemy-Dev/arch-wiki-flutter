@@ -320,7 +320,7 @@ def classify(cls, path=''):
 
 
 VALUE_NOTIFIER_RE = re.compile(
-    r'\\b(?:final|late\\s+final|var)\\s+ValueNotifier\\s*<([^>]+)>\\s+(\\w+)\\s*=\\s*ValueNotifier\\s*\\('
+    r'\b(?:final|late\s+final|var)\s+ValueNotifier\s*<([^>]+)>\s+(\w+)\s*=\s*ValueNotifier\s*\('
 )
 
 PROVIDER_DEF_RE = re.compile(
@@ -480,8 +480,8 @@ def scan_calls(nc, st, has):
             if not any(abs(m.start() - p) < 80 for p in seen_pos):
                 add('rest', m.group(3), [m.group(1).upper()], m.start())
     # Include custom client wrappers when the endpoint is a variable or constant.
-    for m in re.finditer(r'\\b(\\w*(?:[dD]io|[cC]lient|[aA]pi|http))\\s*\\.\\s*(get|post|put|patch|delete)\\s*'
-                         r'(?:<(?:[^<>]|<[^<>]*>)*>)?\\(\\s*([^,\\n)]*)', nc):
+    for m in re.finditer(r'\b(\w*(?:[dD]io|[cC]lient|[aA]pi|http))\s*\.\s*(get|post|put|patch|delete)\s*'
+                         r'(?:<(?:[^<>]|<[^<>]*>)*>)?\(\s*([^,\n)]*)', nc):
         if not any(c['pos'] == m.start() for c in calls):
             add('rest', m.group(3).strip() or 'dynamic endpoint', [m.group(2).upper()], m.start())
     for m in re.finditer(r'Uri\.https?\(\s*[^,()]+,\s*[\'"]([^\'"]+)', nc):
@@ -592,6 +592,10 @@ def scan_routes(nc, st):
         routes.append({'lib': 'GetX', 'path': p, 'fullPath': p, 'name': p, 'target': target.group(1) if target else None})
     for m in re.finditer(r'[\'"](/[^\'"]*)[\'"]\s*:\s*\([^)]*\)\s*=>\s*(?:const\s+)?([A-Z]\w*)\s*\(', nc):
         routes.append({'lib': 'Navigator', 'path': m.group(1), 'fullPath': m.group(1), 'name': None, 'target': m.group(2)})
+    # Named route maps may use a RouteList constant as the key.
+    for m in re.finditer(r'([A-Z_]\w*\.[A-Za-z_]\w*)\s*:\s*\([^)]*\)\s*=>\s*(?:const\s+)?([A-Z]\w+)\s*\(', nc):
+        routes.append({'lib': 'Navigator', 'path': m.group(1), 'fullPath': m.group(1),
+                       'name': None, 'target': m.group(2)})
     for m in re.finditer(r'case\s+[\'"](/[^\'"]*)[\'"]\s*:', nc):
         seg = nc[m.end():m.end() + 400]
         t = re.search(r'(?:const\s+)?([A-Z]\w*(?:Screen|Page|View))\s*\(', seg)
