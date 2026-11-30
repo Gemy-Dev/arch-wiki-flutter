@@ -71,6 +71,17 @@ def build_markdown(d):
         for cf in fb['cloudFunctions']:
             L.append(f"- cloud function `{cf['name']}` ({cf['trigger']}{' ' + cf['resource'] if cf.get('resource') else ''})")
         L.append('')
+    if d.get('models'):
+        L += ['## Models and enums', '', '| Name | Kind | Values | File |', '|---|---|---|---|']
+        for model in d['models']:
+            kinds = []
+            if model.get('enum'): kinds.append('enum')
+            if model.get('stateClass'): kinds.append('state/event')
+            if model.get('freezed'): kinds.append('freezed')
+            if model.get('json'): kinds.append('json')
+            L.append('| {} | {} | {} | {} |'.format(model['name'], ', '.join(kinds) or 'model',
+                     ', '.join(model.get('values') or []), model['file']))
+        L.append('')
     if d['findings']:
         L += ['## Findings to review', '']
         for f in d['findings']:
