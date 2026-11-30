@@ -1303,7 +1303,13 @@ def scan_flutter(root, project_root=None):
         for ctor in ctor_re.finditer(class_struct):
             open_paren = class_struct.find('(', ctor.start(), ctor.end())
             close_paren = match_brace(class_struct, open_paren, '(', ')')
-            params = class_body[open_paren + 1:close_paren]
+            params = class_body[open_paren + 1:close_paren].strip()
+            # Dart wraps named parameters in {...} and optional positional
+            # parameters in [...]. Remove that outer delimiter before splitting,
+            # otherwise all named arguments appear as one parameter.
+            if (params.startswith('{') and params.endswith('}')) or (
+                    params.startswith('[') and params.endswith(']')):
+                params = params[1:-1]
             # Split only on commas at the top level; nested generic/function/map
             # parameter types may themselves contain commas.
             parts, current, depths = [], '', {'(': 0, '[': 0, '{': 0, '<': 0}
