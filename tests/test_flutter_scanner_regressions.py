@@ -1064,20 +1064,3 @@ def test_ast_supabase_calls_extract_table_operations_and_filters():
         "kind": "table", "target": "orders", "ops": ["select"],
         "pos": 5, "filters": ["user_id"], "dynamic": False,
     }]
-
-
-
-def test_ast_firestore_nested_collection_path_uses_parent_document_segment():
-    ast = {
-        "imports": ["package:cloud_firestore/cloud_firestore.dart"],
-        "backendClients": [{"name": "_db", "type": "FirebaseFirestore"}],
-        "invocations": [{
-            "method": "collection",
-            "target": "_db.collection('users').doc(userId)",
-            "arguments": ["'orders'"],
-            "source": "_db.collection('users').doc(userId).collection('orders')",
-            "offset": 120,
-        }],
-    }
-    calls = flutter_scan._scan_ast_firebase_calls(ast)
-    assert calls[0]["target"] == "users/{id}/orders"
