@@ -1323,6 +1323,7 @@ def scan_flutter(root, project_root=None):
             resolved = route_constants.get(e['to'], e['to'])
             path = resolved.split('?')[0]
             r = route_by_path.get(e['to']) or route_by_path.get(path) or route_by_name.get(resolved)
+            tgt = r.get('target') if r else None
         else:
             path = e['to'].split('?')[0]
             r = route_by_name.get(e['to']) if e['kind'] == 'name' else route_by_path.get(path)
