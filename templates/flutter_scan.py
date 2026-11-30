@@ -1467,15 +1467,15 @@ def scan_flutter(root, project_root=None):
                         if provider_file['path'] != fi['path'] and provider_file['path'] not in fi['importPaths']:
                             continue
                         provider_decl = re.compile(
-                            r'\\b(?:final|const|var|late\\s+final)\\s+' + re.escape(provider_name)
-                            + r'\\s*=\\s*\\w*Provider\\s*<([^>]+)>\\s*\\('
+                            r'\b(?:final|const|var|late\s+final)\s+' + re.escape(provider_name)
+                            + r'\s*=\s*\w*Provider\s*<([^>]+)>\s*\('
                         )
                         provider_match = provider_decl.search(provider_file['st'])
                         if not provider_match:
                             continue
                         provider_close = match_brace(provider_file['st'], provider_match.end() - 1, '(', ')')
                         provider_body = provider_file['nc'][provider_match.start():provider_close + 1]
-                        created_provider = re.search(r'=>\\s*(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', provider_body)
+                        created_provider = re.search(r'=>\s*(?:\w+\.)?([A-Z]\w*)\s*\(', provider_body)
                         target = created_provider.group(1) if created_provider else provider_match.group(1)
                         provider_targets.extend(refs(target, c['name'], fi))
                 matched_bindings = [binding for binding in dependency_bindings
