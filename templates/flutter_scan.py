@@ -465,9 +465,10 @@ def _scan_ast_rest_calls(ast, imports):
                 path = uri_args[1].strip().strip("'\\\"")
                 endpoint = uri_kind + '://' + host + '/' + path.lstrip('/')
         else:
-            literal = re.match(r"""^(?:Uri\\.parse\\(\\s*)?(['"])(.*?)\\1\\s*\\)?$""", endpoint, re.S)
-            if literal:
-                endpoint = literal.group(2)
+            if endpoint.startswith('Uri.parse(') and endpoint.endswith(')'):
+                endpoint = endpoint[len('Uri.parse('):-1].strip().strip("'\\\"")
+            elif len(endpoint) >= 2 and endpoint[0] in ("'", '"') and endpoint[-1] == endpoint[0]:
+                endpoint = endpoint[1:-1]
         calls.append({
             'kind': 'rest',
             'target': endpoint or 'dynamic endpoint',
