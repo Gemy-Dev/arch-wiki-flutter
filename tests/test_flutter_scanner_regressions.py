@@ -938,5 +938,5 @@ def test_page_route_builder_page_builder_detects_nested_screen_navigation():
     )
     nc, _ = flutter_scan.strip_dart(src)
 
-    assert ('class', 'RoomDetailScreen', nc.index('PageRouteBuilder')) in \\
-        flutter_scan.scan_navigation(nc)
+    events = flutter_scan.scan_navigation(nc)
+    assert ('class', 'RoomDetailScreen', nc.index('PageRouteBuilder')) in events
