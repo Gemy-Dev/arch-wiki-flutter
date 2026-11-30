@@ -914,6 +914,11 @@ def feature_of(rel, use_dirs):
     parts = rel.split('/')
     if parts and parts[0] == 'lib':
         parts = parts[1:]
+    if len(parts) > 2 and parts[0] in LAYER_DIRS:
+        if parts[1] in SHARED:
+            return 'core'
+        if parts[1] not in LAYER_DIRS:
+            return parts[1]
     if use_dirs:
         for i, p in enumerate(parts[:-1]):
             if p in FEATURE_DIRS and i + 1 < len(parts) - 1 and parts[i + 1] not in LAYER_DIRS:
