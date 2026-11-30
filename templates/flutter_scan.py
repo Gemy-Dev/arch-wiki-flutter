@@ -618,7 +618,7 @@ NAV_RE = [
                 r'\(\s*(?:context\s*,\s*)?[\'"]([^\'"]+)'), 'path'),
     (re.compile(r'Get\.(?:toNamed|offNamed|offAllNamed)\(\s*[\'"]([^\'"]+)'), 'path'),
     (re.compile(r'(?:MaterialPageRoute|CupertinoPageRoute)\s*\([^;]*?=>\s*(?:const\s+)?([A-Z]\w+)\s*\(', re.S), 'class'),
-    (re.compile(r'PageRouteBuilder\s*\([^;]*?child\s*:\s*(?:const\s+)?([A-Z]\w+)\s*\(', re.S), 'class'),
+    (re.compile(r'PageRouteBuilder(?:<[^>]+>)?\s*\([^;]*?child\s*:\s*(?:const\s+)?([A-Z]\w+)\s*\(', re.S), 'class'),
     (re.compile(r'\b([A-Z]\w*(?:Page|Screen|View))\.(?:route|go|push)\s*\('), 'class'),
     (re.compile(r'Get\.(?:to|off|offAll)\(\s*\(\s*\)\s*=>\s*(?:const\s+)?([A-Z]\w+)'), 'class'),
     (re.compile(r'\.(?:go|push|replace)\(\s*(?:const\s+)?([A-Z]\w*Route)\s*\([^)]*\)\.location'), 'class'),
