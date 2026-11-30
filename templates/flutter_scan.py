@@ -549,7 +549,7 @@ def scan_navigation(nc):
     out = []
     for rx, kind in NAV_RE:
         for m in rx.finditer(nc):
-            out.append((kind, m.group(1)))
+            out.append((kind, m.group(1), m.start()))
     return out
 
 
@@ -1186,9 +1186,15 @@ def scan_flutter(root, project_root=None):
         for r in fi['routes']:
             r = dict(r); r['file'] = fi['path']
             routes.append(r)
-        owner_screen = next((s['name'] for s in screens if s['file'] == fi['path']), None)
-        for kind, val in fi['nav']:
-            nav_edges.append({'from': owner_screen or fi['path'], 'kind': kind, 'to': val, 'file': fi['path']})
+        for kind, val, pos in fi['nav']:
+            owner = None
+            for start, end, name, cls in cls_spans:
+                if start <= pos <= end:
+                    resolved_name = cls.get('owner') or cls['name'] if cls.get('kind') == 'widgetState' else cls['name']
+                    if owner is None or start >= owner[0]:
+                        owner = (start, resolved_name)
+            nav_edges.append({'from': owner[1] if owner else fi['path'],
+                              'kind': kind, 'to': val, 'file': fi['path']})
 
     # ---- resolve routes -> screens and navigation edges
     screen_names = {s['name'] for s in screens}
