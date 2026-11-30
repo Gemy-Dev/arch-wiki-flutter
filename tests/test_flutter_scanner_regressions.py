@@ -231,3 +231,28 @@ def test_firebase_custom_config_paths_are_scanned(tmp_path):
     assert data['indexes'] == 2
     assert any(fn['name'] == 'cleanup' and fn['file'] == 'backend/cloud_functions/index.js'
                for fn in data['cloudFunctions'])
+
+
+def test_stripe_test_and_restricted_keys_are_reported(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: security_app\\n"
+        "dependencies:\\n"
+        "  flutter:\\n"
+        "    sdk: flutter\\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "stripe_test.dart").write_text(
+        "const stripeSecret = 'sk_test_1234567890123456';",
+        encoding="utf-8",
+    )
+    (lib / "restricted_key.dart").write_text(
+        "const restrictedKey = 'rk_live_1234567890123456';",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    stripe_findings = [f for f in data['findings'] if f['title'] == 'Stripe secret key inside the app']
+
+    assert len(stripe_findings) == 2
