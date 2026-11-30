@@ -336,7 +336,7 @@ def _ops(chain, names):
 
 GEN_RET = r'(?:Future|Stream|FutureOr)<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>'
 SB_OPS = ['select', 'insert', 'update', 'upsert', 'delete', 'stream']
-FS_OPS = ['get', 'set', 'add', 'update', 'delete', 'snapshots', 'where', 'orderBy', 'limit']
+FS_OPS = ['get', 'set', 'add', 'update', 'delete', 'snapshots']
 
 
 def scan_calls(nc, st, has):
