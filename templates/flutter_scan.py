@@ -1374,7 +1374,10 @@ def scan_flutter(root, project_root=None):
                         'privileged work to an Edge Function and rotate the key now.', fi['path'])
         if re.search(r'\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}\b', fi['src']):
             finding('critical', 'Stripe secret key inside the app', 'Secret keys must live on the server only.', fi['path'])
-        for m in re.finditer(r'(?:api[_-]?key|secret|password)\s*[:=]\s*[\'"]([^\'"\s]{16,})[\'"]', fi['nc'], re.I):
+        if re.search(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----', fi['src']):
+            finding('critical', 'Private key embedded in the Flutter app',
+                    'Remove private keys from the client bundle and rotate the exposed key.', fi['path'])
+        for m in re.finditer(r'\b(?:api[_-]?key|secret|password|private[_-]?key|access[_-]?token|auth[_-]?token)\s*[:=]\s*[\'"]([^\'"\s]{16,})[\'"]', fi['nc'], re.I):
             if 'anonKey' in fi['nc'][max(0, m.start() - 20):m.start() + 20] or 'firebase_options' in fi['path']:
                 continue
             finding('warning', 'Hard-coded secret-looking string',
