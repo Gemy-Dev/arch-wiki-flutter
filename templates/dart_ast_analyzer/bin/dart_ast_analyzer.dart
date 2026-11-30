@@ -116,14 +116,18 @@ class _Collector extends RecursiveAstVisitor<void> {
 }
 
 Future<void> main(List<String> args) async {
-  if (args.isEmpty) {
+  final filePaths = args.length == 1 && args.single == '--stdin'
+      ? await stdin.transform(utf8.decoder).transform(const LineSplitter()).toList()
+      : args;
+  if (filePaths.isEmpty) {
     stderr.writeln('Usage: dart run bin/dart_ast_analyzer.dart <file.dart> [...]');
+    stderr.writeln('       dart run bin/dart_ast_analyzer.dart --stdin < file-list.txt');
     exitCode = 64;
     return;
   }
 
   final output = <String, Object?>{};
-  for (final filePath in args) {
+  for (final filePath in filePaths) {
     final file = File(filePath);
     try {
       final source = await file.readAsString();
