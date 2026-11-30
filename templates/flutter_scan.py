@@ -1454,10 +1454,16 @@ def scan_flutter(root, project_root=None):
                                  if t.get('name') and t.get('name').endswith('Screen')})
                 creation_name = creation.get('name') or ''
                 type_arguments = creation.get('typeArguments') or []
-                type_name = ', '.join(type_arguments) or (
-                    creation_name.split('<', 1)[1].split('>', 1)[0].strip()
-                    if '<' in creation_name else ''
-                )
+                # Parse-only Dart AST can represent generic constructor-like
+                # calls as FunctionExpressionInvocation. In that shape the
+                # explicit type arguments may be absent from the dedicated
+                # AST field even though the complete invocation source retains
+                # them (including nested generic types).
+                if not type_arguments:
+                    type_arguments = _generic_args(
+                        creation.get('source') or creation_name
+                    )
+                type_name = ', '.join(type_arguments)
                 if not implementation and not type_name and not name.startswith('Multi'):
                     continue
                 found.append({
