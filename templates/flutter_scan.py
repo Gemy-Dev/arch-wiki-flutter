@@ -266,7 +266,7 @@ def _generic_args(text):
 WIDGET_BASES = ('StatelessWidget', 'StatefulWidget', 'ConsumerWidget', 'ConsumerStatefulWidget', 'HookWidget',
                 'HookConsumerWidget', 'StatefulHookWidget', 'StatefulHookConsumerWidget', 'GetView', 'GetWidget',
                 'StatelessObserverWidget', 'ViewModelBuilderWidget', 'StackedView', 'Observer')
-SCREEN_SUFFIX = re.compile(r'(Screen|Page|Scaffold)
+SCREEN_SUFFIX = re.compile(r'(Screen|Page|Scaffold)$')
 REPO_SUFFIX = re.compile(r'(Repository|RepositoryImpl|Repo|RepoImpl|Service|ServiceImpl|DataSource|Datasource|'
                          r'DataSourceImpl|RemoteDataSource|LocalDataSource|Api|ApiClient|ApiService|Client|Gateway|Dao)$')
 USECASE_SUFFIX = re.compile(r'(UseCase|Usecase|Interactor)$')
