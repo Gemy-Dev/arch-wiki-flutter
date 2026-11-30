@@ -702,17 +702,17 @@ def test_screen_constructor_does_not_link_unimported_duplicate_dependencies(tmp_
 
 def test_bloc_provider_binding_links_wrapped_screen_to_created_cubit(tmp_path):
     (tmp_path / "pubspec.yaml").write_text(
-        "name: provider_binding_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n",
+        "name: provider_binding_app\ndependencies:\n  flutter:\n    sdk: flutter\n",
         encoding="utf-8",
     )
     lib = tmp_path / "lib"; lib.mkdir()
     (lib / "todo_screen.dart").write_text(
-        "class TodoCubit extends Cubit<int> {}\\n"
-        "class TodoScreen extends StatelessWidget {}\\n"
-        "Widget buildTodo() => BlocProvider<TodoCubit>(\\n"
-        "  create: (_) => TodoCubit(),\\n"
-        "  child: TodoScreen(),\\n"
-        ");\\n",
+        "class TodoCubit extends Cubit<int> {}\n"
+        "class TodoScreen extends StatelessWidget {}\n"
+        "Widget buildTodo() => BlocProvider<TodoCubit>(\n"
+        "  create: (_) => TodoCubit(),\n"
+        "  child: TodoScreen(),\n"
+        ");\n",
         encoding="utf-8",
     )
     result = flutter_scan.scan_flutter(str(tmp_path))
@@ -726,16 +726,16 @@ def test_bloc_provider_binding_links_wrapped_screen_to_created_cubit(tmp_path):
 
 def test_get_it_registration_is_exposed_as_dependency_binding(tmp_path):
     (tmp_path / "pubspec.yaml").write_text(
-        "name: getit_binding_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n",
+        "name: getit_binding_app\ndependencies:\n  flutter:\n    sdk: flutter\n",
         encoding="utf-8",
     )
     lib = tmp_path / "lib"; lib.mkdir()
     (lib / "service_locator.dart").write_text(
-        "class TodoRepositoryImpl {}\\n"
-        "final getIt = GetIt.instance;\\n"
-        "void setup() { getIt.registerLazySingleton<TodoRepository>(\\n"
-        "  () => TodoRepositoryImpl(),\\n"
-        "); }\\n",
+        "class TodoRepositoryImpl {}\n"
+        "final getIt = GetIt.instance;\n"
+        "void setup() { getIt.registerLazySingleton<TodoRepository>(\n"
+        "  () => TodoRepositoryImpl(),\n"
+        "); }\n",
         encoding="utf-8",
     )
     result = flutter_scan.scan_flutter(str(tmp_path))
