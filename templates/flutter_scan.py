@@ -585,7 +585,7 @@ def _scan_ast_firebase_calls(ast):
                 {'get', 'set', 'add', 'update', 'delete', 'snapshots'}, item.get('context')
             )
             calls.append({'kind': 'collection', 'target': path,
-                          'ops': ops or ['ref'], 'pos': pos, 'context': item.get('context'), 'group': method == 'collectionGroup'})
+                          'ops': ops or ['ref'], 'pos': pos, **({'context': item.get('context')} if item.get('context') else {}), 'group': method == 'collectionGroup'})
 
         if firestore_enabled and method == 'doc' and (
             target in firestore_clients or target.startswith('FirebaseFirestore.instance')
@@ -598,7 +598,7 @@ def _scan_ast_firebase_calls(ast):
                     'kind': 'collection', 'target': '/'.join(normalized[:-1]),
                     'ops': _ast_chain_operations(invocations, source,
                         {'get', 'set', 'update', 'delete', 'snapshots'}, item.get('context'))[0] or ['ref'],
-                    'pos': pos, 'context': item.get('context'), 'document': '/'.join(normalized), 'group': False,
+                    'pos': pos, **({'context': item.get('context')} if item.get('context') else {}), 'document': '/'.join(normalized), 'group': False,
                 })
 
         if auth_enabled and method in {
@@ -663,7 +663,7 @@ def _scan_ast_supabase_calls(ast):
                 invocations, source, {'select', 'insert', 'update', 'upsert', 'delete'}, item.get('context')
             )
             calls.append({'kind': 'table', 'target': literal, 'ops': ops or ['select'],
-                          'pos': pos, 'context': item.get('context'), 'filters': filters, 'dynamic': False})
+                          'pos': pos, **({'context': item.get('context')} if item.get('context') else {}), 'filters': filters, 'dynamic': False})
 
         if method == 'from' and literal and '.storage' in target:
             ops, _ = _ast_chain_operations(
@@ -2115,8 +2115,8 @@ def scan_flutter(root, project_root=None):
                 if owner_class:
                     prefix = fi['src'][owner_class['start']:call['pos']]
                     declarations = list(re.finditer(
-                        r'^\\s*(?:external\\s+|static\\s+)?(?:[\\w<>?,.\\[\\] ]+\\s+)?'
-                        r'([A-Za-z_]\\w*)\\s*\\([^;{}\\n]*\\)\\s*(?:async\\s*)?\\{',
+                        r'^[ \\t]*(?:[A-Za-z0-9_<>,.? ]+[ \\t]+)?'
+                        r'([A-Za-z_][A-Za-z0-9_]*)[ \\t]*\\([^;{}]*\\)[ \\t]*(?:async[ \\t]*)?\\{',
                         prefix, re.M))
                     if declarations:
                         method_match = declarations[-1]
