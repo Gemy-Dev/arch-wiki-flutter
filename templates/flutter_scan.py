@@ -227,6 +227,21 @@ def parse_classes(src, nc, st):
     return classes
 
 
+def parse_enums(src, nc, st):
+    enums = []
+    for m in re.finditer(r'\benum\s+(\w+)[^{]*\{', st):
+        brace = st.find('{', m.start())
+        end = match_brace(st, brace)
+        if end < 0:
+            continue
+        body = nc[brace + 1:end]
+        values = [v.group(1) for v in re.finditer(r'(?:^|,)\s*([A-Za-z_]\w*)\s*(?=,|\()', body)]
+        enums.append({'name': m.group(1), 'values': values,
+                      'start': m.start(), 'end': end,
+                      'line': src.count('\n', 0, m.start()) + 1})
+    return enums
+
+
 def _generic_args(text):
     m = re.search(r'<(.+)>', text)
     if not m:
@@ -1082,6 +1097,7 @@ def scan_flutter(root, project_root=None):
         src = _read(path)
         nc, st = strip_dart(src)
         classes = parse_classes(src, nc, st)
+        enums = parse_enums(src, nc, st)
         providers = []
         for m in PROVIDER_DEF_RE.finditer(nc):
             mods = [x for x in m.group(3).split('.') if x]
@@ -1120,7 +1136,7 @@ def scan_flutter(root, project_root=None):
 
         calls = scan_calls(nc, st, has)
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
-                'calls': calls, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
+                'calls': calls, 'enums': enums, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
                 'nav': scan_navigation(nc), 'loc': src.count('\n') + 1,
                 'imports': re.findall(r'import\s+[\'"]([^\'"]+)', nc)}
         file_infos.append(info)
@@ -1138,6 +1154,8 @@ def scan_flutter(root, project_root=None):
             symbols.setdefault(c['name'], ('model' if kind == 'stateClass' else kind, rel))
             if kind == 'state' and sub == 'Riverpod generator':
                 symbols.setdefault(lower_camel(c['name']) + 'Provider', ('provider', rel))
+        for enum in enums:
+            symbols.setdefault(enum['name'], ('model', rel))
         for p in providers:
             symbols.setdefault(p['name'], ('provider', rel))
 
@@ -1162,6 +1180,9 @@ def scan_flutter(root, project_root=None):
     routes, calls_out, nav_edges = [], [], []
     for fi in file_infos:
         cls_spans = []
+        for enum in fi.get('enums', []):
+            models.append({'name': enum['name'], 'file': fi['path'], 'line': enum['line'],
+                           'feature': fi['feature'], 'enum': True, 'values': enum['values']})
         for c in fi['classes']:
             body = fi['nc'][c['start']:c['end'] + 1]
             entry = {'name': c['name'], 'file': fi['path'], 'line': c['line'], 'feature': fi['feature']}
