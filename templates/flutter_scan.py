@@ -531,7 +531,8 @@ def _scan_ast_firebase_calls(ast):
         literal = _ast_string_argument(args)
 
         if firestore_enabled and method in {'collection', 'collectionGroup'} and (
-            target in firestore_clients or target.startswith('FirebaseFirestore.instance')
+            (target in firestore_clients or any(target.startswith(name + '.') for name in firestore_clients)
+             or target.startswith('FirebaseFirestore.instance'))
         ) and literal:
             parent = re.findall(r"""\.collection\(\s*(['"])(.*?)\1\s*\)""", target)
             path_parts = [part[1] for part in parent] + [literal]
@@ -544,7 +545,8 @@ def _scan_ast_firebase_calls(ast):
                           'ops': ops or ['ref'], 'pos': pos, 'group': method == 'collectionGroup'})
 
         if firestore_enabled and method == 'doc' and (
-            target in firestore_clients or target.startswith('FirebaseFirestore.instance')
+            (target in firestore_clients or any(target.startswith(name + '.') for name in firestore_clients)
+             or target.startswith('FirebaseFirestore.instance'))
         ) and literal:
             segments = [part for part in literal.strip('/').split('/') if part]
             if segments and len(segments) % 2 == 0:
