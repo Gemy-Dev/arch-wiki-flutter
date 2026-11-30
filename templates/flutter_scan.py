@@ -1478,10 +1478,8 @@ def scan_flutter(root, project_root=None):
                     targets = call.get('destinationConstructors') or []
                 implementation = next((t.get('name') for t in targets
                                       if t.get('name') and t.get('name')[0].isupper()), None)
-                args = call.get('arguments') or []
-                type_name = ''
-                if args and args[0].startswith('<') and '>' in args[0]:
-                    type_name = args[0][1:args[0].find('>')].strip()
+                type_arguments = call.get('typeArguments') or []
+                type_name = ', '.join(type_arguments)
                 found.append({
                     'framework': 'get_it', 'registration': method, 'type': type_name,
                     'implementation': implementation, 'wrappedScreens': [],
