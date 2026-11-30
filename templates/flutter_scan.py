@@ -1323,9 +1323,12 @@ def scan_flutter(root, project_root=None):
 
             for part in parts:
                 this_param = re.search(r'\bthis\.(\w+)\b', part)
-                if this_param and this_param.group(1) in field_types:
-                    typed_parameter = field_types[this_param.group(1)]
-                    dependencies.update(refs(typed_parameter, class_name, fi))
+                if this_param:
+                    field_name = this_param.group(1)
+                    declared = re.search(r'\b([A-Z]\w*)\s+' + re.escape(field_name) + r'\s*;', class_body)
+                    typed_parameter = (declared.group(1) if declared else field_types.get(field_name))
+                    if typed_parameter:
+                        dependencies.update(refs(typed_parameter, class_name, fi))
                 else:
                     # Only retain identifiers that resolve to known architecture
                     # symbols in this file or its imports.
