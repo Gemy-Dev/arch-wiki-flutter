@@ -67,7 +67,7 @@ What it detects (regex-based, no Dart analyzer needed — treat it as a map, not
 - **Data layer**: `*Repository`, `*RepositoryImpl`, `*Service`, `*DataSource`, `*Api`, `*Client`, use cases, models (freezed / json).
 - **Routes**: go_router (nested paths resolved), auto_route, GetX `GetPage`, `routes:` maps, `onGenerateRoute` cases; navigation edges from `context.go/push`, `pushNamed`, `Get.toNamed`, `XPage.route()`, `MaterialPageRoute`.
 - **Supabase**: `.from('t').select/insert/update/upsert/delete/stream`, `.rpc()`, `functions.invoke()`, storage buckets, realtime channels, auth calls; plus `supabase/migrations/*.sql` (tables, columns, RLS on/off, policies, functions, triggers, buckets) and `supabase/functions/*` (Edge Functions, env vars, auth check).
-- **Firebase**: `collection()/doc()` chains (sub-collections), `httpsCallable`, Storage, RTDB, Auth, FCM; plus `firestore.rules` / `storage.rules`, `firebase.json`, `.firebaserc`, Cloud Functions v1/v2 (TS/JS/Python).
+- **Firebase**: `collection()/doc()` chains (sub-collections and root document references), Storage and Realtime Database `ref().child()` paths, `httpsCallable`, Auth, FCM; plus `firestore.rules` / `storage.rules`, `firebase.json`, `.firebaserc`, Cloud Functions v1/v2 (TS/JS/Python).
 - **REST**: dio / http / retrofit calls, `Uri.https(...)`, `baseUrl`.
 - **Security review**: service_role / secret keys inside the app, tables with RLS off, open policies (`true`), SECURITY DEFINER functions, Edge Functions without an auth check, public buckets, Firestore rules that are open / in test mode / missing for a collection the app uses, tables used in code but missing from migrations.
 
