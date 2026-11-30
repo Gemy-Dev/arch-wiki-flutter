@@ -25,7 +25,8 @@ STATE_PACKAGES = [
     ('flutter_bloc', 'BLoC / Cubit'), ('bloc', 'BLoC / Cubit'), ('hydrated_bloc', 'BLoC / Cubit'),
     ('hooks_riverpod', 'Riverpod'), ('flutter_riverpod', 'Riverpod'), ('riverpod', 'Riverpod'),
     ('riverpod_annotation', 'Riverpod'), ('provider', 'Provider'), ('get', 'GetX'),
-    ('mobx', 'MobX'), ('flutter_mobx', 'MobX'), ('stacked', 'Stacked'), ('signals', 'Signals'),\n    ('signals_flutter', 'Signals'),
+    ('mobx', 'MobX'), ('flutter_mobx', 'MobX'), ('stacked', 'Stacked'), ('signals', 'Signals'),
+    ('signals_flutter', 'Signals'),
     ('flutter_redux', 'Redux'), ('redux', 'Redux'), ('states_rebuilder', 'States Rebuilder'),
 ]
 BACKEND_PACKAGES = {
