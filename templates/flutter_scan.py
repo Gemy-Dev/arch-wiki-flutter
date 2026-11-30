@@ -1287,6 +1287,52 @@ def scan_flutter(root, project_root=None):
                 found.append(tok)
         return sorted(found)
 
+    def constructor_refs(class_info, fi):
+        """Return imported architecture symbols exposed through a widget constructor."""
+        class_body = fi['nc'][class_info['start']:class_info['end'] + 1]
+        class_struct = fi['st'][class_info['start']:class_info['end'] + 1]
+        class_name = class_info['name']
+        field_types = {}
+        for match in re.finditer(
+                r'\b(?:final|late\s+final|late|var|[\w<>?, ]+)\s+([A-Z]\w*(?:<[^;={}]+>)?)\s+(\w+)\s*(?:[;=])',
+                class_body):
+            field_type = re.match(r'[A-Z]\w*', match.group(1))
+            if field_type:
+                field_types[match.group(2)] = field_type.group(0)
+
+        dependencies = set()
+        ctor_re = re.compile(r'\b' + re.escape(class_name) + r'(?:\.\w+)?\s*\(')
+        for ctor in ctor_re.finditer(class_struct):
+            open_paren = class_struct.find('(', ctor.start(), ctor.end())
+            close_paren = match_brace(class_struct, open_paren, '(', ')')
+            params = class_body[open_paren + 1:close_paren]
+            # Split only on commas at the top level; nested generic/function/map
+            # parameter types may themselves contain commas.
+            parts, current, depths = [], '', {'(': 0, '[': 0, '{': 0, '<': 0}
+            pairs = {')': '(', ']': '[', '}': '{', '>': '<'}
+            for char in params:
+                if char in depths:
+                    depths[char] += 1
+                elif char in pairs and depths[pairs[char]]:
+                    depths[pairs[char]] -= 1
+                if char == ',' and not any(depths.values()):
+                    parts.append(current)
+                    current = ''
+                else:
+                    current += char
+            if current.strip():
+                parts.append(current)
+
+            for part in parts:
+                this_param = re.search(r'\bthis\.(\w+)\b', part)
+                if this_param and this_param.group(1) in field_types:
+                    dependencies.update(refs(field_types[this_param.group(1)], class_name, fi))
+                else:
+                    # Only retain identifiers that resolve to known architecture
+                    # symbols in this file or its imports.
+                    dependencies.update(refs(part, class_name, fi))
+        return sorted(dependencies)
+
     screens, states, repos, usecases, models, providers_out, widgets = [], [], [], [], [], [], 0
     routes, calls_out, nav_edges = [], [], []
     for fi in file_infos:
@@ -1309,9 +1355,12 @@ def scan_flutter(root, project_root=None):
                         state_body += fi['nc'][c2['start']:c2['end'] + 1]
                         c2['owner'] = c['name']
                 class_relations = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'], fi)
+                constructor_dependencies = constructor_refs(c, fi)
                 entry.update({'widgetType': c['sub'], 'extends': c.get('extends', ''), 'with': c.get('with', ''),
                               'implements': c.get('implements', ''),
-                              'uses': sorted(set(refs(body + state_body, c['name'], fi) + class_relations)),
+                              'constructorDependencies': constructor_dependencies,
+                              'uses': sorted(set(refs(body + state_body, c['name'], fi) +
+                                                  class_relations + constructor_dependencies)),
                               'annotations': c['annotations']})
                 screens.append(entry)
             elif c['kind'] == 'widget':
