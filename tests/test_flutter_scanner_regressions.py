@@ -73,9 +73,9 @@ def test_local_package_path_must_stay_inside_project_root(tmp_path):
 def test_flutter_root_accepts_inline_flutter_sdk_dependency(tmp_path):
     pubspec = tmp_path / "pubspec.yaml"
     pubspec.write_text(
-        "name: inline_app\\n"
-        "dependencies:\\n"
-        "  flutter: { sdk: flutter }\\n",
+        "name: inline_app\n"
+        "dependencies:\n"
+        "  flutter: { sdk: flutter }\n",
         encoding="utf-8",
     )
 
