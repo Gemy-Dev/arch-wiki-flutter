@@ -26,6 +26,7 @@ STATE_PACKAGES = [
     ('hooks_riverpod', 'Riverpod'), ('flutter_riverpod', 'Riverpod'), ('riverpod', 'Riverpod'),
     ('riverpod_annotation', 'Riverpod'), ('provider', 'Provider'), ('get', 'GetX'),
     ('mobx', 'MobX'), ('flutter_mobx', 'MobX'), ('stacked', 'Stacked'), ('signals', 'Signals'),
+    ('signals_flutter', 'Signals'),
     ('flutter_redux', 'Redux'), ('redux', 'Redux'), ('states_rebuilder', 'States Rebuilder'),
 ]
 BACKEND_PACKAGES = {
@@ -91,7 +92,8 @@ def parse_pubspec(path):
         elif section in ('dependencies', 'dev_dependencies'):
             if indent <= 2:
                 sub = key
-                out[section][key] = val or ('sdk' if key == 'flutter' else 'path/git')
+                inline_flutter_sdk = key == 'flutter' and bool(re.search(r'\bsdk\s*:\s*flutter\b', val))
+                out[section][key] = 'sdk' if key == 'flutter' and (not val or inline_flutter_sdk) else (val or 'path/git')
             elif sub and key == 'version' and val:
                 out[section][sub] = val
             elif sub and key == 'path' and val and section == 'dependencies':
@@ -225,6 +227,21 @@ def parse_classes(src, nc, st):
     return classes
 
 
+def parse_enums(src, nc, st):
+    enums = []
+    for m in re.finditer(r'\benum\s+(\w+)[^{]*\{', st):
+        brace = st.find('{', m.start())
+        end = match_brace(st, brace)
+        if end < 0:
+            continue
+        body = nc[brace + 1:end]
+        values = [v.group(1) for v in re.finditer(r'(?:^|,)\s*([A-Za-z_]\w*)\s*(?=,|\(|$)', body)]
+        enums.append({'name': m.group(1), 'values': values,
+                      'start': m.start(), 'end': end,
+                      'line': src.count('\n', 0, m.start()) + 1})
+    return enums
+
+
 def _generic_args(text):
     m = re.search(r'<(.+)>', text)
     if not m:
@@ -295,8 +312,7 @@ def classify(cls):
         return 'repository', 'interface' if cls['abstract'] else 'implementation'
     if 'freezed' in cls['annotations'] or 'JsonSerializable' in cls['annotations'] or MODEL_SUFFIX.search(name):
         return 'model', None
-    if re.search(r'(State|Event)$', name) and (ext.endswith('State') or ext.endswith('Event') or cls['abstract']
-                                               or 'freezed' in cls['annotations'] or 'Equatable' in ext):
+    if re.search(r'(State|Event)$', name):
         return 'stateClass', None
     return 'other', None
 
@@ -305,6 +321,14 @@ PROVIDER_DEF_RE = re.compile(
     r'(?:^|\n)\s*(?:final|const|var|late\s+final)\s+(?:[\w<>?, ]+\s+)?(\w+)\s*=\s*'
     r'((?:\w+)?Provider)((?:\.\w+)*)\s*(?:<([^=;]*?)>)?\s*\(')
 RIVERPOD_FN_RE = re.compile(r'@(?:riverpod|Riverpod\([^)]*\))\s+(?:[\w<>?, ]+\s+)?(\w+)\s*\(')
+SIGNAL_DEF_RE = re.compile(
+    r'(?:^|\n)\s*(?:final|const|var|late\s+final)\s+(\w+)\s*=\s*'
+    r'(?:signal|Signal|computed|Computed)\s*(?:<([^=;]*?)>)?\s*\(')
+REDUX_STORE_RE = re.compile(
+    r'(?:^|\n)\s*(?:final|var|late\s+final)\s+(\w+)\s*=\s*Store\s*<([^=;]*?)>\s*\(')
+STATES_REBUILDER_RE = re.compile(
+    r'(?:^|\n)\s*(?:final|var|late\s+final)\s+(\w+)\s*=\s*RM\.(inject|injectFuture|injectStream)'
+    r'\s*(?:<([^=;]*?)>)?\s*\(')
 
 
 def lower_camel(name):
@@ -385,12 +409,51 @@ def scan_calls(nc, st, has):
                 path = path + '/{id}/' + '/{id}/'.join(sub)
             add('collection', path, _ops(chain, FS_OPS) or ['ref'], m.start(),
                 {'group': m.group(1) == 'collectionGroup'})
+        # Firestore also permits root document references via firestore.doc('users/id')
+        # without a preceding collection('users') call.
+        for m in re.finditer(r'\.doc\(\s*([\'"])([^\'"]+)\1\s*\)', nc):
+            prefix = nc[max(0, m.start() - 180):m.start()]
+            if re.search(r'\.collection(?:Group)?\(\s*[\'"][^\'"]+[\'"]\s*\)(?:\s*\.doc\([^)]*\))*\s*$', prefix):
+                continue
+            segments = [part for part in m.group(2).strip('/').split('/') if part]
+            if not segments or len(segments) % 2:
+                continue
+            normalized = list(segments)
+            normalized[1::2] = ['{id}'] * len(normalized[1::2])
+            document_path = '/'.join(normalized)
+            collection_path = '/'.join(normalized[:-1])
+            chain = _chain(st, nc, m.end())
+            add('collection', collection_path, _ops(chain, FS_OPS) or ['ref'], m.start(),
+                {'document': document_path, 'group': False})
+
         for m in re.finditer(r'httpsCallable(?:FromUrl)?\(\s*[\'"]([^\'"]+)', nc):
             add('cloudFunction', m.group(1), [], m.start())
-        for m in re.finditer(r'(FirebaseStorage[\w\.\(\)]*|storage[\w\.\(\)]*)\.ref\(\s*[\'"]?([^\'")]*)', nc):
-            add('storage', m.group(2) or '/', [], m.start())
-        for m in re.finditer(r'FirebaseDatabase[\w\.\(\)]*\.ref\(\s*[\'"]([^\'"]*)', nc):
-            add('rtdb', m.group(1) or '/', [], m.start())
+        storage_ref_re = re.compile(
+            r'(FirebaseStorage[\w\.\(\)]*|storage[\w\.\(\)]*)\.ref\(\s*(?:([\'"])([^\'"]*)\2)?\s*\)')
+        for m in storage_ref_re.finditer(nc):
+            chain = _chain(st, nc, m.end())
+            segments = [m.group(3)] if m.group(3) else []
+            for child in re.finditer(r'\.child\(\s*(?:([\'"])([^\'"]+)\1|([A-Za-z_]\w*))\s*\)', chain):
+                segment = child.group(2) or '{id}'
+                segment = re.sub(r'\$\{?\w+\}?', '{id}', segment)
+                segments.append(segment.strip('/'))
+            path = '/'.join(part for part in segments if part) or '/'
+            ops = _ops(chain, ['putFile', 'putData', 'putString', 'getDownloadURL', 'getMetadata',
+                               'delete', 'listAll', 'list', 'writeToFile'])
+            add('storage', path, ops, m.start())
+        database_ref_re = re.compile(
+            r'(FirebaseDatabase[\w\.\(\)]*)\.ref\(\s*(?:([\'"])([^\'"]*)\2)?\s*\)')
+        for m in database_ref_re.finditer(nc):
+            chain = _chain(st, nc, m.end())
+            segments = [m.group(3)] if m.group(3) else []
+            for child in re.finditer(r'\.child\(\s*(?:([\'"])([^\'"]+)\1|([A-Za-z_]\w*))\s*\)', chain):
+                segment = child.group(2) or '{id}'
+                segment = re.sub(r'\$\{?\w+\}?', '{id}', segment)
+                segments.append(segment.strip('/'))
+            path = '/'.join(part for part in segments if part) or '/'
+            ops = _ops(chain, ['set', 'update', 'remove', 'get', 'once', 'onValue', 'onChildAdded',
+                               'onChildChanged', 'onChildRemoved', 'onChildMoved', 'onDisconnect'])
+            add('rtdb', path, ops, m.start())
         for m in re.finditer(r'\.(signInWithEmailAndPassword|createUserWithEmailAndPassword|signInWithCredential|'
                              r'signInWithPhoneNumber|verifyPhoneNumber|signInAnonymously|sendPasswordResetEmail|'
                              r'signInWithProvider|signInWithPopup|authStateChanges)\(', nc):
@@ -457,13 +520,57 @@ def scan_routes(nc, st):
         return p
     for r in routes:
         r['fullPath'] = full(r)
+
+    typed_routes = []
+    for m in re.finditer(r'\bTypedGoRoute<(\w+)>\s*\(', st):
+        op = st.find('(', m.start())
+        end = match_brace(st, op, '(', ')')
+        if end < 0:
+            continue
+        body = nc[op:end]
+        path_match = re.search(r'\bpath\s*:\s*[\'"]([^\'"]*)', body)
+        route_class = m.group(1)
+        target = route_class
+        class_match = re.search(r'\bclass\s+' + re.escape(route_class) + r'\b', st)
+        if class_match:
+            class_open = st.find('{', class_match.end())
+            class_end = match_brace(st, class_open, '{', '}') if class_open >= 0 else -1
+            if class_end > class_open:
+                class_body = nc[class_open:class_end]
+                built = re.search(r'\bbuild\s*\([^)]*\)\s*=>\s*(?:const\s+)?([A-Z]\w+)\s*\(', class_body)
+                if not built:
+                    built = re.search(r'\breturn\s+(?:const\s+)?([A-Z]\w+)\s*\(', class_body)
+                if built:
+                    target = built.group(1)
+        typed_routes.append({'span': (op, end), 'path': path_match.group(1) if path_match else '',
+                             'routeClass': route_class, 'target': target, 'parent': None})
+
+    for route in typed_routes:
+        parents = [p for p in typed_routes if p['span'][0] < route['span'][0]
+                   and p['span'][1] > route['span'][1]]
+        if parents:
+            route['parent'] = max(parents, key=lambda p: p['span'][0])
+
+    def typed_full(route):
+        path = route['path'] or ''
+        if route['parent'] and not path.startswith('/'):
+            base = typed_full(route['parent']).rstrip('/')
+            return f"{base}/{path}" if path else base
+        return path
+
+    for route in typed_routes:
+        full_path = typed_full(route)
+        routes.append({'lib': 'go_router', 'path': route['path'], 'fullPath': full_path,
+                       'name': route['routeClass'], 'target': route['target']})
+
     for m in re.finditer(r'\bAutoRoute\s*\(', st):
         end = match_brace(st, st.find('(', m.start()), '(', ')')
         body = nc[m.start():end]
         page = re.search(r'page\s*:\s*(\w+?)Route\.page', body) or re.search(r'page\s*:\s*(\w+)', body)
-        path = re.search(r'path\s*:\s*[\'"]([^\'"]*)', body)
+        path = re.search(r'path\s*:\s*(?:[\'"]([^\'"]*)[\'"]|([\w\.]+))', body)
         target = page.group(1) if page else None
-        routes.append({'lib': 'auto_route', 'path': path.group(1) if path else '', 'fullPath': path.group(1) if path else '',
+        auto_path = (path.group(1) or path.group(2)) if path else ''
+        routes.append({'lib': 'auto_route', 'path': auto_path, 'fullPath': auto_path,
                        'name': (target + 'Route') if target else None, 'target': target})
     for m in re.finditer(r'\bGetPage\s*\(', st):
         end = match_brace(st, st.find('(', m.start()), '(', ')')
@@ -485,6 +592,11 @@ def scan_routes(nc, st):
 
 
 NAV_RE = [
+    (re.compile(r'\.(?:go|push|replace)\(\s*([A-Z]\w*\.\w+)\s*\)'), 'constant'),
+    (re.compile(r'\.(?:goNamed|pushNamed|replaceNamed|pushReplacementNamed)\(\s*([A-Z]\w*\.\w+)\s*\)'), 'constant'),
+    (re.compile(r'Navigator\.(?:of\([^)]*\)\.)?(?:pushNamed|pushReplacementNamed|pushNamedAndRemoveUntil|popAndPushNamed)'
+                r'\(\s*(?:context\s*,\s*)?([A-Z]\w*\.\w+)'), 'constant'),
+    (re.compile(r'Get\.(?:toNamed|offNamed|offAllNamed)\(\s*([A-Z]\w*\.\w+)\s*\)'), 'constant'),
     (re.compile(r'\.(?:go|push|replace|pushReplacement)\(\s*[\'"]([^\'"]+)'), 'path'),
     (re.compile(r'\.(?:goNamed|pushNamed|replaceNamed|pushReplacementNamed)\(\s*[\'"]([^\'"]+)'), 'name'),
     (re.compile(r'Navigator\.(?:of\([^)]*\)\.)?(?:pushNamed|pushReplacementNamed|pushNamedAndRemoveUntil|popAndPushNamed)'
@@ -494,6 +606,7 @@ NAV_RE = [
                 re.S), 'class'),
     (re.compile(r'\b([A-Z]\w*(?:Page|Screen|View))\.(?:route|go|push)\s*\('), 'class'),
     (re.compile(r'Get\.(?:to|off|offAll)\(\s*\(\s*\)\s*=>\s*(?:const\s+)?([A-Z]\w+)'), 'class'),
+    (re.compile(r'\.(?:go|push|replace)\(\s*(?:const\s+)?([A-Z]\w*Route)\s*\([^)]*\)\.location'), 'class'),
     (re.compile(r'\.(?:push|replace|navigate)\(\s*(?:const\s+)?([A-Z]\w+)Route\s*\('), 'autoroute'),
 ]
 
@@ -502,7 +615,7 @@ def scan_navigation(nc):
     out = []
     for rx, kind in NAV_RE:
         for m in rx.finditer(nc):
-            out.append((kind, m.group(1)))
+            out.append((kind, m.group(1), m.start()))
     return out
 
 
@@ -739,13 +852,22 @@ def scan_firebase_project(root):
     fb = {'present': False, 'projectId': None, 'services': [], 'firestoreRules': [], 'storageRules': [],
           'rulesFiles': [], 'indexes': 0, 'cloudFunctions': []}
     fj = os.path.join(root, 'firebase.json')
+    conf = {}
     if os.path.isfile(fj):
         fb['present'] = True
         try:
             conf = json.loads(_read(fj))
             fb['services'] = sorted(k for k in conf.keys() if k not in ('flutter', 'emulators'))
         except ValueError:
-            pass
+            conf = {}
+
+    def config_entries(service):
+        value = conf.get(service, [])
+        return value if isinstance(value, list) else [value]
+
+    def configured_paths(service, field):
+        return [entry[field] for entry in config_entries(service)
+                if isinstance(entry, dict) and isinstance(entry.get(field), str) and entry[field]]
     rc = _read(os.path.join(root, '.firebaserc'))
     m = re.search(r'"default"\s*:\s*"([^"]+)"', rc)
     if m:
@@ -756,21 +878,34 @@ def scan_firebase_project(root):
         m = re.search(r"projectId:\s*'([^']+)'", opts)
         if m and not fb['projectId']:
             fb['projectId'] = m.group(1)
-    for name, key in (('firestore.rules', 'firestoreRules'), ('storage.rules', 'storageRules')):
-        for cand in (name, os.path.join('firebase', name)):
-            p = os.path.join(root, cand)
-            if os.path.isfile(p):
-                fb[key] = parse_rules(_read(p), key)
-                fb['rulesFiles'].append(cand.replace('\\', '/'))
-                break
-    idx = os.path.join(root, 'firestore.indexes.json')
-    if os.path.isfile(idx):
-        try:
-            fb['indexes'] = len(json.loads(_read(idx)).get('indexes', []))
-        except ValueError:
-            pass
-    fdir = os.path.join(root, 'functions')
-    if os.path.isdir(fdir):
+    for name, key, service in (('firestore.rules', 'firestoreRules', 'firestore'),
+                              ('storage.rules', 'storageRules', 'storage')):
+        candidates = configured_paths(service, 'rules') + [name, os.path.join('firebase', name)]
+        seen = set()
+        for cand in candidates:
+            normalized = os.path.normpath(cand)
+            p = os.path.realpath(os.path.join(root, normalized))
+            if normalized in seen or not _is_within(p, root) or not os.path.isfile(p):
+                continue
+            seen.add(normalized)
+            fb[key].extend(parse_rules(_read(p), key))
+            fb['rulesFiles'].append(normalized.replace('\\', '/'))
+
+    index_candidates = configured_paths('firestore', 'indexes') + ['firestore.indexes.json']
+    for cand in index_candidates:
+        p = os.path.realpath(os.path.join(root, os.path.normpath(cand)))
+        if _is_within(p, root) and os.path.isfile(p):
+            try:
+                fb['indexes'] = len(json.loads(_read(p)).get('indexes', []))
+            except ValueError:
+                pass
+            break
+
+    function_sources = configured_paths('functions', 'source') or ['functions']
+    for source in dict.fromkeys(function_sources):
+        fdir = os.path.realpath(os.path.join(root, source))
+        if not _is_within(fdir, root) or not os.path.isdir(fdir):
+            continue
         for r, ds, fs in os.walk(fdir):
             ds[:] = [d for d in ds if d not in ('node_modules', 'lib', 'build', 'venv', '__pycache__')]
             for f in fs:
@@ -844,6 +979,11 @@ def feature_of(rel, use_dirs):
     parts = rel.split('/')
     if parts and parts[0] == 'lib':
         parts = parts[1:]
+    if len(parts) > 2 and parts[0] in LAYER_DIRS:
+        if parts[1] in SHARED:
+            return 'core'
+        if parts[1] not in LAYER_DIRS:
+            return parts[1]
     if use_dirs:
         for i, p in enumerate(parts[:-1]):
             if p in FEATURE_DIRS and i + 1 < len(parts) - 1 and parts[i + 1] not in LAYER_DIRS:
@@ -882,10 +1022,26 @@ def _jwt_role(token):
         return None
 
 
+def _is_within(path, root):
+    """Return whether path resolves inside root (including path-boundary checks)."""
+    path = os.path.realpath(path)
+    root = os.path.realpath(root)
+    try:
+        return os.path.commonpath((path, root)) == root
+    except ValueError:  # Different drives on Windows.
+        return False
+
+
 def find_flutter_root(start):
-    for cand in ('', 'app', 'mobile', 'client', 'flutter', 'frontend', 'apps/mobile', 'apps/app'):
+    """Find a Flutter app by its actual SDK dependency, not a text substring."""
+    candidates = ('', 'app', 'mobile', 'client', 'flutter', 'frontend', 'apps/mobile', 'apps/app',
+                  'packages/app', 'packages/mobile')
+    for cand in candidates:
         p = os.path.join(start, cand, 'pubspec.yaml') if cand else os.path.join(start, 'pubspec.yaml')
-        if os.path.isfile(p) and 'flutter' in _read(p):
+        if not os.path.isfile(p):
+            continue
+        pub = parse_pubspec(p)
+        if pub['dependencies'].get('flutter') == 'sdk':
             return os.path.dirname(p)
     return None
 
@@ -903,7 +1059,7 @@ def scan_flutter(root, project_root=None):
             pr = os.path.normpath(os.path.join(base, rp))
             if name in local_pkgs or not os.path.isfile(os.path.join(pr, 'pubspec.yaml')):
                 continue
-            if not os.path.abspath(pr).startswith(os.path.abspath(project_root)):
+            if not _is_within(pr, project_root):
                 continue
             local_pkgs[name] = pr
             sub_pub = parse_pubspec(os.path.join(pr, 'pubspec.yaml'))
@@ -941,6 +1097,7 @@ def scan_flutter(root, project_root=None):
         src = _read(path)
         nc, st = strip_dart(src)
         classes = parse_classes(src, nc, st)
+        enums = parse_enums(src, nc, st)
         providers = []
         for m in PROVIDER_DEF_RE.finditer(nc):
             mods = [x for x in m.group(3).split('.') if x]
@@ -955,9 +1112,31 @@ def scan_flutter(root, project_root=None):
                               'start': m.start(), 'bodyStart': m.end(), 'end': match_brace(st, st.find('{', m.end()))
                               if st.find('{', m.end()) != -1 else m.end(),
                               'line': src.count('\n', 0, m.start()) + 1})
+        if 'signals' in all_deps or 'signals_flutter' in all_deps:
+            for m in SIGNAL_DEF_RE.finditer(nc):
+                providers.append({'name': m.group(1), 'type': 'Signals', 'modifiers': [], 
+                                  'generics': [m.group(2)] if m.group(2) else [],
+                                  'start': m.start(), 'bodyStart': m.end() - 1,
+                                  'end': match_brace(st, m.end() - 1, '(', ')'),
+                                  'line': src.count('\n', 0, m.start()) + 1})
+        if 'redux' in all_deps or 'flutter_redux' in all_deps:
+            for m in REDUX_STORE_RE.finditer(nc):
+                providers.append({'name': m.group(1), 'type': 'Redux Store', 'modifiers': [],
+                                  'generics': [m.group(2)] if m.group(2) else [],
+                                  'start': m.start(), 'bodyStart': m.end() - 1,
+                                  'end': match_brace(st, m.end() - 1, '(', ')'),
+                                  'line': src.count('\n', 0, m.start()) + 1})
+        if 'states_rebuilder' in all_deps:
+            for m in STATES_REBUILDER_RE.finditer(nc):
+                providers.append({'name': m.group(1), 'type': 'States Rebuilder', 'modifiers': [],
+                                  'generics': [m.group(3)] if m.group(3) else [],
+                                  'start': m.start(), 'bodyStart': m.end() - 1,
+                                  'end': match_brace(st, m.end() - 1, '(', ')'),
+                                  'line': src.count('\n', 0, m.start()) + 1})
+
         calls = scan_calls(nc, st, has)
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
-                'calls': calls, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
+                'calls': calls, 'enums': enums, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
                 'nav': scan_navigation(nc), 'loc': src.count('\n') + 1,
                 'imports': re.findall(r'import\s+[\'"]([^\'"]+)', nc)}
         file_infos.append(info)
@@ -972,9 +1151,11 @@ def scan_flutter(root, project_root=None):
                 if re.search(r'\b(Scaffold|CupertinoPageScaffold|SliverScaffold)\s*\(', body):
                     kind = 'screen'
             c['kind'], c['sub'] = kind, sub
-            symbols.setdefault(c['name'], (kind, rel))
+            symbols.setdefault(c['name'], ('model' if kind == 'stateClass' else kind, rel))
             if kind == 'state' and sub == 'Riverpod generator':
                 symbols.setdefault(lower_camel(c['name']) + 'Provider', ('provider', rel))
+        for enum in enums:
+            symbols.setdefault(enum['name'], ('model', rel))
         for p in providers:
             symbols.setdefault(p['name'], ('provider', rel))
 
@@ -999,6 +1180,9 @@ def scan_flutter(root, project_root=None):
     routes, calls_out, nav_edges = [], [], []
     for fi in file_infos:
         cls_spans = []
+        for enum in fi.get('enums', []):
+            models.append({'name': enum['name'], 'file': fi['path'], 'line': enum['line'],
+                           'feature': fi['feature'], 'enum': True, 'values': enum['values']})
         for c in fi['classes']:
             body = fi['nc'][c['start']:c['end'] + 1]
             entry = {'name': c['name'], 'file': fi['path'], 'line': c['line'], 'feature': fi['feature']}
@@ -1042,6 +1226,10 @@ def scan_flutter(root, project_root=None):
                 c['kind'] = 'model'
                 entry.update({'freezed': False, 'json': True})
                 models.append(entry)
+            elif c['kind'] == 'stateClass':
+                entry.update({'stateClass': True, 'freezed': 'freezed' in c['annotations'],
+                              'json': 'fromJson' in body})
+                models.append(entry)
             elif c['kind'] == 'model':
                 entry.update({'freezed': 'freezed' in c['annotations'], 'json': 'fromJson' in body})
                 models.append(entry)
@@ -1075,9 +1263,15 @@ def scan_flutter(root, project_root=None):
         for r in fi['routes']:
             r = dict(r); r['file'] = fi['path']
             routes.append(r)
-        owner_screen = next((s['name'] for s in screens if s['file'] == fi['path']), None)
-        for kind, val in fi['nav']:
-            nav_edges.append({'from': owner_screen or fi['path'], 'kind': kind, 'to': val, 'file': fi['path']})
+        for kind, val, pos in fi['nav']:
+            owner = None
+            for start, end, name, cls in cls_spans:
+                if start <= pos <= end:
+                    resolved_name = cls.get('owner') or cls['name'] if cls.get('kind') == 'widgetState' else cls['name']
+                    if owner is None or start >= owner[0]:
+                        owner = (start, resolved_name)
+            nav_edges.append({'from': owner[1] if owner else fi['path'],
+                              'kind': kind, 'to': val, 'file': fi['path']})
 
     # ---- resolve routes -> screens and navigation edges
     screen_names = {s['name'] for s in screens}
@@ -1088,10 +1282,38 @@ def scan_flutter(root, project_root=None):
                 if t + suf in screen_names or (t not in symbols and t + suf in symbols):
                     r['target'] = t + suf
                     break
+    route_constants = {}
+    const_re = re.compile(r'\b(?:static\s+)?const(?:\s+[\w<>?, ]+)?\s+(\w+)\s*=\s*[\'"]([^\'"]+)[\'"]')
+    for fi in file_infos:
+        for cm in const_re.finditer(fi['nc']):
+            route_constants.setdefault(cm.group(1), cm.group(2))
+        for cm in re.finditer(r'\bclass\s+(\w+)[^{]*\{', fi['st']):
+            class_open = fi['st'].find('{', cm.start())
+            class_end = match_brace(fi['st'], class_open, '{', '}')
+            if class_end < 0:
+                continue
+            class_body = fi['nc'][class_open:class_end]
+            for const_match in const_re.finditer(class_body):
+                route_constants[cm.group(1) + '.' + const_match.group(1)] = const_match.group(2)
+
+    for route in routes:
+        route['_pathExpression'] = route.get('path') or ''
+        route_path = route.get('path') or ''
+        for constant, value in route_constants.items():
+            if route_path == constant:
+                route['path'] = value
+            full_path = route.get('fullPath') or ''
+            if full_path == constant or full_path.startswith(constant + '/'):
+                route['fullPath'] = value + full_path[len(constant):]
+            if route.get('name') == constant:
+                route['name'] = value
+
     route_by_path, route_by_name = {}, {}
     for r in routes:
         if r.get('fullPath'):
             route_by_path.setdefault(r['fullPath'], r)
+        if r.get('_pathExpression'):
+            route_by_path.setdefault(r['_pathExpression'], r)
         if r.get('name'):
             route_by_name.setdefault(r['name'], r)
         if r.get('target') and r['target'] not in screen_names and r['target'] in symbols \
@@ -1110,10 +1332,19 @@ def scan_flutter(root, project_root=None):
     for e in nav_edges:
         tgt = None
         if e['kind'] == 'class':
-            tgt = e['to'] if e['to'] in screen_names else None
+            if e['to'] in screen_names:
+                tgt = e['to']
+            else:
+                typed_route = route_by_name.get(e['to'])
+                tgt = typed_route.get('target') if typed_route else None
         elif e['kind'] == 'autoroute':
             tgt = e['to'] if e['to'] in screen_names else (e['to'] + 'Screen' if e['to'] + 'Screen' in screen_names
                                                            else (e['to'] + 'Page' if e['to'] + 'Page' in screen_names else None))
+        elif e['kind'] == 'constant':
+            resolved = route_constants.get(e['to'], e['to'])
+            path = resolved.split('?')[0]
+            r = route_by_path.get(e['to']) or route_by_path.get(path) or route_by_name.get(resolved)
+            tgt = r.get('target') if r else None
         else:
             path = e['to'].split('?')[0]
             r = route_by_name.get(e['to']) if e['kind'] == 'name' else route_by_path.get(path)
@@ -1123,6 +1354,8 @@ def scan_flutter(root, project_root=None):
                         r = rr; break
             tgt = r.get('target') if r else None
         e['toScreen'] = tgt
+    for route in routes:
+        route.pop('_pathExpression', None)
     for s in screens:
         s['navigatesTo'] = sorted({e['toScreen'] for e in nav_edges if e['from'] == s['name'] and e.get('toScreen')
                                    and e['toScreen'] != s['name']})
@@ -1160,9 +1393,12 @@ def scan_flutter(root, project_root=None):
                 finding('critical', 'Supabase service_role key inside the app',
                         'This key bypasses every RLS policy. Anyone can extract it from the APK/IPA. Move the '
                         'privileged work to an Edge Function and rotate the key now.', fi['path'])
-        if re.search(r'sk_live_[\w]{10,}', fi['src']):
+        if re.search(r'\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}\b', fi['src']):
             finding('critical', 'Stripe secret key inside the app', 'Secret keys must live on the server only.', fi['path'])
-        for m in re.finditer(r'(?:api[_-]?key|secret|password)\s*[:=]\s*[\'"]([^\'"\s]{16,})[\'"]', fi['nc'], re.I):
+        if re.search(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----', fi['src']):
+            finding('critical', 'Private key embedded in the Flutter app',
+                    'Remove private keys from the client bundle and rotate the exposed key.', fi['path'])
+        for m in re.finditer(r'\b(?:api[_-]?key|secret|password|private[_-]?key|access[_-]?token|auth[_-]?token)\s*[:=]\s*[\'"]([^\'"\s]{16,})[\'"]', fi['nc'], re.I):
             if 'anonKey' in fi['nc'][max(0, m.start() - 20):m.start() + 20] or 'firebase_options' in fi['path']:
                 continue
             finding('warning', 'Hard-coded secret-looking string',

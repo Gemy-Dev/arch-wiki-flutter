@@ -5,6 +5,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'templates'))
 import flutter_scan  # noqa: E402
+import flutter_html  # noqa: E402
 
 
 def test_firestore_query_modifiers_are_not_reported_as_operations():
@@ -28,3 +29,464 @@ def test_firestore_snapshot_listener_is_a_read_operation():
     calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
 
     assert calls[0]['ops'] == ['snapshots']
+
+
+
+def test_flutter_root_requires_flutter_sdk_dependency(tmp_path):
+    pubspec = tmp_path / "pubspec.yaml"
+    pubspec.write_text(
+        "name: plain_dart\n"
+        "description: A Flutter-inspired utility\n"
+        "dependencies:\n"
+        "  http: ^1.0.0\n",
+        encoding="utf-8",
+    )
+
+    assert flutter_scan.find_flutter_root(str(tmp_path)) is None
+
+
+def test_flutter_root_accepts_flutter_sdk_dependency(tmp_path):
+    pubspec = tmp_path / "pubspec.yaml"
+    pubspec.write_text(
+        "name: sample_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+
+    assert flutter_scan.find_flutter_root(str(tmp_path)) == str(tmp_path)
+
+
+def test_local_package_path_must_stay_inside_project_root(tmp_path):
+    project = tmp_path / "my_app"
+    sibling = tmp_path / "my_app_backup"
+    nested = project / "packages" / "shared"
+
+    project.mkdir()
+    sibling.mkdir()
+    nested.mkdir(parents=True)
+
+    assert flutter_scan._is_within(str(nested), str(project))
+    assert not flutter_scan._is_within(str(sibling), str(project))
+
+
+def test_flutter_root_accepts_inline_flutter_sdk_dependency(tmp_path):
+    pubspec = tmp_path / "pubspec.yaml"
+    pubspec.write_text(
+        "name: inline_app\n"
+        "dependencies:\n"
+        "  flutter: { sdk: flutter }\n",
+        encoding="utf-8",
+    )
+
+    assert flutter_scan.find_flutter_root(str(tmp_path)) == str(tmp_path)
+
+
+def test_firestore_root_document_reference_is_mapped_to_its_collection():
+    src = "FirebaseFirestore.instance.doc('users/user-123').get();"
+    nc, st = flutter_scan.strip_dart(src)
+    calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
+
+    assert len(calls) == 1
+    assert calls[0]['kind'] == 'collection'
+    assert calls[0]['target'] == 'users'
+    assert calls[0]['document'] == 'users/{id}'
+    assert calls[0]['ops'] == ['get']
+
+
+def test_firestore_collection_document_chain_is_not_duplicated():
+    src = "FirebaseFirestore.instance.collection('users').doc('user-123').get();"
+    nc, st = flutter_scan.strip_dart(src)
+    calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
+
+    assert len(calls) == 1
+    assert calls[0]['target'] == 'users'
+
+
+def test_signals_redux_and_states_rebuilder_declarations_are_detected(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: state_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n"
+        "  signals: ^6.0.0\n"
+        "  flutter_redux: ^0.10.0\n"
+        "  states_rebuilder: ^6.4.0\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "state.dart").write_text(
+        "final count = signal(0);\n"
+        "final doubled = computed(() => count.value * 2);\n"
+        "final appStore = Store<AppState>(reducer, initialState: AppState());\n"
+        "final counter = RM.inject<int>(() => 0);\n"
+        "class AppState {}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    detected = {(p['name'], p['type']) for p in data['providers']}
+
+    assert ('count', 'Signals') in detected
+    assert ('doubled', 'Signals') in detected
+    assert ('appStore', 'Redux Store') in detected
+    assert ('counter', 'States Rebuilder') in detected
+
+
+def test_common_flutter_state_management_classes_are_classified(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: state_management_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n"
+        "  flutter_bloc: ^8.0.0\n"
+        "  flutter_riverpod: ^2.0.0\n"
+        "  provider: ^6.0.0\n"
+        "  get: ^4.0.0\n"
+        "  mobx: ^2.0.0\n"
+        "  stacked: ^3.0.0\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "state.dart").write_text(
+        "class HomeScreen extends StatelessWidget {}\n"
+        "class CounterCubit extends Cubit<int> {}\n"
+        "class CounterBloc extends Bloc<CounterEvent, CounterState> {}\n"
+        "class AppNotifier extends AsyncNotifier<int> {}\n"
+        "class ProfileController extends GetxController {}\n"
+        "class ProfileViewModel extends BaseViewModel {}\n"
+        "class _CounterStore with Store {}\n"
+        "@riverpod\nclass AppSession extends _$AppSession {}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    state_kinds = {item['kind'] for item in data['stateHolders']}
+    state_names = {item['name'] for item in data['stateHolders']}
+
+    assert {'Cubit', 'Bloc', 'Notifier (Riverpod)', 'GetX controller',
+            'Stacked ViewModel', 'MobX store', 'Riverpod generator'} <= state_kinds
+    assert {'CounterCubit', 'CounterBloc', 'AppNotifier', 'ProfileController',
+            'ProfileViewModel', '_CounterStore', 'AppSession'} <= state_names
+    assert any(screen['name'] == 'HomeScreen' for screen in data['screens'])
+
+
+def test_firebase_storage_and_realtime_database_child_paths_are_resolved():
+    src = (
+        "FirebaseStorage.instance.ref().child('avatars').child(userId).putFile(file);\n"
+        "FirebaseDatabase.instance.ref().child('users').child(userId).set(data);"
+    )
+    nc, st = flutter_scan.strip_dart(src)
+    calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
+
+    storage = next(call for call in calls if call['kind'] == 'storage')
+    realtime = next(call for call in calls if call['kind'] == 'rtdb')
+
+    assert storage['target'] == 'avatars/{id}'
+    assert storage['ops'] == ['putFile']
+    assert realtime['target'] == 'users/{id}'
+    assert realtime['ops'] == ['set']
+
+
+def test_firebase_custom_config_paths_are_scanned(tmp_path):
+    config_dir = tmp_path / "config" / "security"
+    functions_dir = tmp_path / "backend" / "cloud_functions"
+    config_dir.mkdir(parents=True)
+    functions_dir.mkdir(parents=True)
+
+    (tmp_path / "firebase.json").write_text(
+        '{"firestore":{"rules":"config/security/firestore.rules",'
+        '"indexes":"config/security/firestore.indexes.json"},'
+        '"storage":{"rules":"config/security/storage.rules"},'
+        '"functions":{"source":"backend/cloud_functions"}}',
+        encoding="utf-8",
+    )
+    (config_dir / "firestore.rules").write_text(
+        "service cloud.firestore {\n"
+        "  match /databases/{database}/documents {\n"
+        "    match /users/{userId} { allow read: if request.auth != null; }\n"
+        "  }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (config_dir / "storage.rules").write_text(
+        "service firebase.storage { match /b/{bucket}/o { match /avatars/{file} { allow read: if true; } } }",
+        encoding="utf-8",
+    )
+    (config_dir / "firestore.indexes.json").write_text(
+        '{"indexes":[{},{}]}',
+        encoding="utf-8",
+    )
+    (functions_dir / "index.js").write_text(
+        "exports.cleanup = functions.https.onRequest((req, res) => res.send('ok'));",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_firebase_project(str(tmp_path))
+
+    assert 'config/security/firestore.rules' in data['rulesFiles']
+    assert 'config/security/storage.rules' in data['rulesFiles']
+    assert data['indexes'] == 2
+    assert any(fn['name'] == 'cleanup' and fn['file'] == 'backend/cloud_functions/index.js'
+               for fn in data['cloudFunctions'])
+
+
+def test_stripe_test_and_restricted_keys_are_reported(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: security_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "stripe_test.dart").write_text(
+        "const stripeSecret = 'sk_test_1234567890123456';",
+        encoding="utf-8",
+    )
+    (lib / "restricted_key.dart").write_text(
+        "const restrictedKey = 'rk_live_1234567890123456';",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    stripe_findings = [f for f in data['findings'] if f['title'] == 'Stripe secret key inside the app']
+
+    assert len(stripe_findings) == 2
+
+
+def test_plain_bloc_state_and_event_classes_are_included_as_models(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: bloc_state_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "states.dart").write_text(
+        "class CounterState {}\n"
+        "class IncrementEvent {}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    state_models = {model['name'] for model in data['models'] if model.get('stateClass')}
+
+    assert state_models == {'CounterState', 'IncrementEvent'}
+
+
+def test_navigation_edges_are_attributed_to_the_screen_class(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: navigation_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "main.dart").write_text(
+        "final routes = {\n"
+        "  '/details': (context) => const DetailsScreen(),\n"
+        "  '/settings': (context) => const SettingsScreen(),\n"
+        "};\n"
+        "class HomeScreen extends StatelessWidget {\n"
+        "  void open(BuildContext context) { Navigator.of(context).pushNamed('/details'); }\n"
+        "}\n"
+        "class DetailsScreen extends StatelessWidget {}\n"
+        "class ProfileScreen extends StatelessWidget {\n"
+        "  void open() { Get.toNamed('/settings'); }\n"
+        "}\n"
+        "class SettingsScreen extends StatelessWidget {}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    screens = {screen['name']: screen for screen in data['screens']}
+
+    assert screens['HomeScreen']['navigatesTo'] == ['DetailsScreen']
+    assert screens['ProfileScreen']['navigatesTo'] == ['SettingsScreen']
+    assert screens['DetailsScreen']['navigatesTo'] == []
+
+
+def test_feature_grouping_handles_hybrid_layer_first_directories():
+    assert flutter_scan.feature_of('lib/data/auth/repository.dart', True) == 'auth'
+    assert flutter_scan.feature_of('lib/data/shared/widgets/date_picker.dart', True) == 'core'
+    assert flutter_scan.feature_of('lib/features/profile/data/profile_repository.dart', True) == 'profile'
+
+
+def test_typed_go_router_routes_and_location_navigation_are_detected(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: typed_routes_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n"
+        "  go_router: ^14.0.0\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "routes.dart").write_text(
+        "@TypedGoRoute<HomeRoute>(path: '/home')\n"
+        "class HomeRoute extends GoRouteData {\n"
+        "  @override Widget build(BuildContext context, GoRouterState state) => const HomeScreen();\n"
+        "}\n"
+        "@TypedGoRoute<ProfileRoute>(path: '/profile', routes: [\n"
+        "  TypedGoRoute<SettingsRoute>(path: 'settings'),\n"
+        "])\n"
+        "class ProfileRoute extends GoRouteData {\n"
+        "  @override Widget build(BuildContext context, GoRouterState state) => const ProfileScreen();\n"
+        "}\n"
+        "class SettingsRoute extends GoRouteData {\n"
+        "  @override Widget build(BuildContext context, GoRouterState state) { return const SettingsScreen(); }\n"
+        "}\n"
+        "class DashboardScreen extends StatelessWidget {\n"
+        "  void open() { context.go(const HomeRoute().location); }\n"
+        "}\n"
+        "class HomeScreen extends StatelessWidget {}\n"
+        "class ProfileScreen extends StatelessWidget {}\n"
+        "class SettingsScreen extends StatelessWidget {}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    routes = {route['name']: route for route in data['routes']}
+    screens = {screen['name']: screen for screen in data['screens']}
+
+    assert routes['HomeRoute']['fullPath'] == '/home'
+    assert routes['HomeRoute']['target'] == 'HomeScreen'
+    assert routes['SettingsRoute']['fullPath'] == '/profile/settings'
+    assert screens['DashboardScreen']['navigatesTo'] == ['HomeScreen']
+
+
+def test_route_constants_are_resolved_across_dart_files(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: route_constants_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n"
+        "  go_router: ^14.0.0\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "app_routes.dart").write_text(
+        "class AppRoutes {\n"
+        "  static const home = '/home';\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (lib / "router.dart").write_text(
+        "final router = GoRouter(routes: [\n"
+        "  GoRoute(path: AppRoutes.home, builder: (context, state) => const HomeScreen()),\n"
+        "]);",
+        encoding="utf-8",
+    )
+    (lib / "dashboard_screen.dart").write_text(
+        "class DashboardScreen extends StatelessWidget {\n"
+        "  void open() { context.go(AppRoutes.home); }\n"
+        "}\n"
+        "class HomeScreen extends StatelessWidget {}",
+        encoding="utf-8",
+    )
+
+    nav_nc, nav_st = flutter_scan.strip_dart('context.go(AppRoutes.home);')
+    assert any(kind == 'constant' and value == 'AppRoutes.home'
+               for kind, value, _ in flutter_scan.scan_navigation(nav_nc))
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    route = next(r for r in data['routes'] if r['target'] == 'HomeScreen')
+    dashboard = next(s for s in data['screens'] if s['name'] == 'DashboardScreen')
+
+    assert route['fullPath'] == '/home'
+    assert dashboard['navigatesTo'] == ['HomeScreen']
+
+
+def test_embedded_private_keys_and_access_tokens_are_reported(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: secrets_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "private_key.dart").write_text(
+        "const privateKey = '-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFA';",
+        encoding="utf-8",
+    )
+    (lib / "access_token.dart").write_text(
+        "const accessToken = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature123456';",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    titles = {finding['title'] for finding in data['findings']}
+
+    assert 'Private key embedded in the Flutter app' in titles
+    assert 'Hard-coded secret-looking string' in titles
+
+
+def test_dart_enums_are_included_as_models(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: enum_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "status.dart").write_text(
+        "enum AuthStatus { unknown, authenticated, unauthenticated }\n"
+        "enum PaymentStatus {\n"
+        "  pending,\n"
+        "  paid,\n"
+        "  failed,\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    enums = {model['name']: model['values'] for model in data['models'] if model.get('enum')}
+
+    assert enums['AuthStatus'] == ['unknown', 'authenticated', 'unauthenticated']
+    assert enums['PaymentStatus'] == ['pending', 'paid', 'failed']
+
+
+def test_flutter_html_generator_writes_all_architecture_artifacts(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: html_smoke_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "main.dart").write_text(
+        "enum AppStatus { idle, loading, ready }\n"
+        "class HomeScreen extends StatelessWidget {}\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "architecture-output"
+
+    data = flutter_html.generate(str(tmp_path), str(out))
+
+    assert (out / "architecture.json").is_file()
+    assert (out / "ARCHITECTURE.md").is_file()
+    assert (out / "architecture.html").is_file()
+    assert any(model['name'] == 'AppStatus' and model.get('enum') for model in data['models'])
+    assert 'Models and enums' in (out / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    html = (out / "architecture.html").read_text(encoding="utf-8")
+    enum_model = next(model for model in data['models'] if model['name'] == 'AppStatus')
+    assert enum_model['values'] == ['idle', 'loading', 'ready']
+    assert 'AppStatus' in html and 'm.values||[]' in html
+    assert '<span class="chip">enum</span>' in html
