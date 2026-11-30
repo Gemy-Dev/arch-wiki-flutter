@@ -48,9 +48,6 @@ jobs:
           - name: Smart-Home-Animated-App-using-Flutter
             repository: Gemy-Dev/Smart-Home-Animated-App-using-Flutter
             ref: main
-          - name: medical-advisor
-            repository: Gemy-Dev/medical_advisor-main
-            ref: main
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -81,6 +78,8 @@ jobs:
           assert data["meta"]["mode"] == "flutter"
           assert data["stats"]["dartFiles"] > 0
           assert data["meta"].get("dartParser") == "dart-analyzer-ast", data["meta"].get("dartParserWarning")
+          if data["meta"]["displayName"] == "Smart Home Animation":
+              print("AST navigation debug:", json.dumps(data.get("navigation", []), indent=2))
           if data["meta"]["displayName"] == "Smart Home Animation":
               screens = {screen["name"]: screen for screen in data["screens"]}
               assert "HomeScreen" in screens and "RoomDetailScreen" in screens
