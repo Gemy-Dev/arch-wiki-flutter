@@ -530,7 +530,7 @@ def _scan_ast_firebase_calls(ast):
         pos = item.get('offset', 0)
         literal = _ast_string_argument(args)
 
-        if firestore_enabled and method == 'collection' and (
+        if firestore_enabled and method in {'collection', 'collectionGroup'} and (
             target in firestore_clients or target.startswith('FirebaseFirestore.instance')
         ) and literal:
             parent = re.findall(r"""\\.collection\\(\\s*(['"])(.*?)\\1\\s*\\)""", target)
@@ -541,7 +541,7 @@ def _scan_ast_firebase_calls(ast):
                 {'get', 'set', 'add', 'update', 'delete', 'snapshots'},
             )
             calls.append({'kind': 'collection', 'target': path,
-                          'ops': ops or ['ref'], 'pos': pos, 'group': False})
+                          'ops': ops or ['ref'], 'pos': pos, 'group': method == 'collectionGroup'})
 
         if firestore_enabled and method == 'doc' and (
             target in firestore_clients or target.startswith('FirebaseFirestore.instance')
