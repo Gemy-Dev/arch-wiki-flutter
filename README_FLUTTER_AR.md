@@ -38,7 +38,7 @@
 
 ## التسطيب
 
-محتاج Python 3.9 أو أحدث، و Node.js لو هتستخدم الـ installer.
+محتاج Python 3.9 أو أحدث، وDart SDK (اختياري لكنه مطلوب لتفعيل AST بدل fallback الـ Regex)، وNode.js لو هتستخدم الـ installer.
 
 **الطريقة الأولى (أوتوماتيك):** من جوه فولدر الـ repo ده:
 ```bash
@@ -51,6 +51,7 @@ node bin/install.js
 mkdir -p ~/.claude/skills/arch-wiki/templates
 cp SKILL.md ~/.claude/skills/arch-wiki/
 cp templates/*.py ~/.claude/skills/arch-wiki/templates/
+cp -R templates/dart_ast_analyzer ~/.claude/skills/arch-wiki/templates/
 ```
 
 ## الاستخدام
@@ -76,7 +77,7 @@ Before changing code, read docs/architecture/ARCHITECTURE.md. After adding a scr
 
 ## حاجات لازم تعرفها
 
-- الأداة بتقرا الكود بالـ regex، مش بتشغّل الـ Dart analyzer. يعني دقيقة جدًا في الحالات العادية، لكن ممكن تفوّت حاجة مكتوبة بطريقة غريبة. اعتبرها خريطة، مش حكم نهائي.
+- ملفات Dart بتتقرأ باستخدام Dart Analyzer AST لما يكون Dart SDK متاح؛ استخراج الـ classes والـ enums والـ imports والـ navigation والـ DI/Providers بيعتمد على AST. لو Dart SDK أو analyzer dependencies مش متاحين، الأداة بتستخدم Regex fallback وبتوضح ده في `meta.dartParser`. باقي الملفات زي SQL وملفات الـ manifests ليها parsers مناسبة لطبيعتها. اعتبر النتائج خريطة، مش حكم نهائي.
 - بتتعرف على الشاشات من الاسم (`Screen` / `Page` / `View`) أو من `@RoutePage` أو لو الـ widget فيها `Scaffold`.
 - لو المشروع فيه local packages (`path:` في الـ pubspec)، بتتقري هي كمان، وكل package بتظهر كـ feature لوحدها.
 - علشان تشوف جداول Supabase والـ RLS، لازم الـ migrations تكون موجودة في `supabase/migrations`. لو عامل الجداول من الداشبورد، شغّل `supabase db pull` الأول.
