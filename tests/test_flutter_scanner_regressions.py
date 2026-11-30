@@ -405,3 +405,29 @@ def test_route_constants_are_resolved_across_dart_files(tmp_path):
 
     assert route['fullPath'] == '/home'
     assert dashboard['navigatesTo'] == ['HomeScreen']
+
+
+def test_embedded_private_keys_and_access_tokens_are_reported(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: secrets_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "private_key.dart").write_text(
+        "const privateKey = '-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFA';",
+        encoding="utf-8",
+    )
+    (lib / "access_token.dart").write_text(
+        "const accessToken = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature123456';",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    titles = {finding['title'] for finding in data['findings']}
+
+    assert 'Private key embedded in the Flutter app' in titles
+    assert 'Hard-coded secret-looking string' in titles
