@@ -154,6 +154,7 @@ class _Collector extends RecursiveAstVisitor<void> {
     final invocation = <String, Object?>{
       'method': method,
       'target': node.target?.toSource() ?? '',
+      'typeArguments': node.typeArguments?.arguments.map((e) => e.toSource()).toList() ?? [],
       'arguments': args.map((e) => e.toSource()).toList(),
       'namedArguments': named,
       'destinationConstructors': constructorCollector.constructors,
