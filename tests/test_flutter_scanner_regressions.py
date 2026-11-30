@@ -188,3 +188,46 @@ def test_firebase_storage_and_realtime_database_child_paths_are_resolved():
     assert storage['ops'] == ['putFile']
     assert realtime['target'] == 'users/{id}'
     assert realtime['ops'] == ['set']
+
+
+def test_firebase_custom_config_paths_are_scanned(tmp_path):
+    config_dir = tmp_path / "config" / "security"
+    functions_dir = tmp_path / "backend" / "cloud_functions"
+    config_dir.mkdir(parents=True)
+    functions_dir.mkdir(parents=True)
+
+    (tmp_path / "firebase.json").write_text(
+        '{"firestore":{"rules":"config/security/firestore.rules",'
+        '"indexes":"config/security/firestore.indexes.json"},'
+        '"storage":{"rules":"config/security/storage.rules"},'
+        '"functions":{"source":"backend/cloud_functions"}}',
+        encoding="utf-8",
+    )
+    (config_dir / "firestore.rules").write_text(
+        "service cloud.firestore {\\n"
+        "  match /databases/{database}/documents {\\n"
+        "    match /users/{userId} { allow read: if request.auth != null; }\\n"
+        "  }\\n"
+        "}\\n",
+        encoding="utf-8",
+    )
+    (config_dir / "storage.rules").write_text(
+        "service firebase.storage { match /b/{bucket}/o { match /avatars/{file} { allow read: if true; } } }",
+        encoding="utf-8",
+    )
+    (config_dir / "firestore.indexes.json").write_text(
+        '{"indexes":[{},{}]}',
+        encoding="utf-8",
+    )
+    (functions_dir / "index.js").write_text(
+        "exports.cleanup = functions.https.onRequest((req, res) => res.send('ok'));",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_firebase_project(str(tmp_path))
+
+    assert 'config/security/firestore.rules' in data['rulesFiles']
+    assert 'config/security/storage.rules' in data['rulesFiles']
+    assert data['indexes'] == 2
+    assert any(fn['name'] == 'cleanup' and fn['file'] == 'backend/cloud_functions/index.js'
+               for fn in data['cloudFunctions'])
