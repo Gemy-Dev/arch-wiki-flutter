@@ -28,3 +28,146 @@ def test_firestore_snapshot_listener_is_a_read_operation():
     calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
 
     assert calls[0]['ops'] == ['snapshots']
+
+
+
+def test_flutter_root_requires_flutter_sdk_dependency(tmp_path):
+    pubspec = tmp_path / "pubspec.yaml"
+    pubspec.write_text(
+        "name: plain_dart\n"
+        "description: A Flutter-inspired utility\n"
+        "dependencies:\n"
+        "  http: ^1.0.0\n",
+        encoding="utf-8",
+    )
+
+    assert flutter_scan.find_flutter_root(str(tmp_path)) is None
+
+
+def test_flutter_root_accepts_flutter_sdk_dependency(tmp_path):
+    pubspec = tmp_path / "pubspec.yaml"
+    pubspec.write_text(
+        "name: sample_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
+        encoding="utf-8",
+    )
+
+    assert flutter_scan.find_flutter_root(str(tmp_path)) == str(tmp_path)
+
+
+def test_local_package_path_must_stay_inside_project_root(tmp_path):
+    project = tmp_path / "my_app"
+    sibling = tmp_path / "my_app_backup"
+    nested = project / "packages" / "shared"
+
+    project.mkdir()
+    sibling.mkdir()
+    nested.mkdir(parents=True)
+
+    assert flutter_scan._is_within(str(nested), str(project))
+    assert not flutter_scan._is_within(str(sibling), str(project))
+
+
+def test_flutter_root_accepts_inline_flutter_sdk_dependency(tmp_path):
+    pubspec = tmp_path / "pubspec.yaml"
+    pubspec.write_text(
+        "name: inline_app\n"
+        "dependencies:\n"
+        "  flutter: { sdk: flutter }\n",
+        encoding="utf-8",
+    )
+
+    assert flutter_scan.find_flutter_root(str(tmp_path)) == str(tmp_path)
+
+
+def test_firestore_root_document_reference_is_mapped_to_its_collection():
+    src = "FirebaseFirestore.instance.doc('users/user-123').get();"
+    nc, st = flutter_scan.strip_dart(src)
+    calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
+
+    assert len(calls) == 1
+    assert calls[0]['kind'] == 'collection'
+    assert calls[0]['target'] == 'users'
+    assert calls[0]['document'] == 'users/{id}'
+    assert calls[0]['ops'] == ['get']
+
+
+def test_firestore_collection_document_chain_is_not_duplicated():
+    src = "FirebaseFirestore.instance.collection('users').doc('user-123').get();"
+    nc, st = flutter_scan.strip_dart(src)
+    calls = flutter_scan.scan_calls(nc, st, {'firebase': True, 'supabase': False})
+
+    assert len(calls) == 1
+    assert calls[0]['target'] == 'users'
+
+
+def test_signals_redux_and_states_rebuilder_declarations_are_detected(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: state_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n"
+        "  signals: ^6.0.0\n"
+        "  flutter_redux: ^0.10.0\n"
+        "  states_rebuilder: ^6.4.0\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "state.dart").write_text(
+        "final count = signal(0);\n"
+        "final doubled = computed(() => count.value * 2);\n"
+        "final appStore = Store<AppState>(reducer, initialState: AppState());\n"
+        "final counter = RM.inject<int>(() => 0);\n"
+        "class AppState {}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    detected = {(p['name'], p['type']) for p in data['providers']}
+
+    assert ('count', 'Signals') in detected
+    assert ('doubled', 'Signals') in detected
+    assert ('appStore', 'Redux Store') in detected
+    assert ('counter', 'States Rebuilder') in detected
+
+
+def test_common_flutter_state_management_classes_are_classified(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: state_management_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n"
+        "  flutter_bloc: ^8.0.0\n"
+        "  flutter_riverpod: ^2.0.0\n"
+        "  provider: ^6.0.0\n"
+        "  get: ^4.0.0\n"
+        "  mobx: ^2.0.0\n"
+        "  stacked: ^3.0.0\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "state.dart").write_text(
+        "class HomeScreen extends StatelessWidget {}\n"
+        "class CounterCubit extends Cubit<int> {}\n"
+        "class CounterBloc extends Bloc<CounterEvent, CounterState> {}\n"
+        "class AppNotifier extends AsyncNotifier<int> {}\n"
+        "class ProfileController extends GetxController {}\n"
+        "class ProfileViewModel extends BaseViewModel {}\n"
+        "class _CounterStore with Store {}\n"
+        "@riverpod\nclass AppSession extends _$AppSession {}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    state_kinds = {item['kind'] for item in data['stateHolders']}
+    state_names = {item['name'] for item in data['stateHolders']}
+
+    assert {'Cubit', 'Bloc', 'Notifier (Riverpod)', 'GetX controller',
+            'Stacked ViewModel', 'MobX store', 'Riverpod generator'} <= state_kinds
+    assert {'CounterCubit', 'CounterBloc', 'AppNotifier', 'ProfileController',
+            'ProfileViewModel', '_CounterStore', 'AppSession'} <= state_names
+    assert any(screen['name'] == 'HomeScreen' for screen in data['screens'])
