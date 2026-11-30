@@ -204,11 +204,11 @@ def test_firebase_custom_config_paths_are_scanned(tmp_path):
         encoding="utf-8",
     )
     (config_dir / "firestore.rules").write_text(
-        "service cloud.firestore {\\n"
-        "  match /databases/{database}/documents {\\n"
-        "    match /users/{userId} { allow read: if request.auth != null; }\\n"
-        "  }\\n"
-        "}\\n",
+        "service cloud.firestore {\n"
+        "  match /databases/{database}/documents {\n"
+        "    match /users/{userId} { allow read: if request.auth != null; }\n"
+        "  }\n"
+        "}\n",
         encoding="utf-8",
     )
     (config_dir / "storage.rules").write_text(
@@ -235,10 +235,10 @@ def test_firebase_custom_config_paths_are_scanned(tmp_path):
 
 def test_stripe_test_and_restricted_keys_are_reported(tmp_path):
     (tmp_path / "pubspec.yaml").write_text(
-        "name: security_app\\n"
-        "dependencies:\\n"
-        "  flutter:\\n"
-        "    sdk: flutter\\n",
+        "name: security_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n",
         encoding="utf-8",
     )
     lib = tmp_path / "lib"
