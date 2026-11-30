@@ -1294,11 +1294,9 @@ def scan_flutter(root, project_root=None):
         class_name = class_info['name']
         field_types = {}
         for match in re.finditer(
-                r'\b(?:final|late\s+final|late|var)\s+([A-Z]\w*(?:<[^;={}]+>)?)\s+(\w+)\s*(?:[;=])',
-                class_body):
-            field_type = re.match(r'[A-Z]\w*', match.group(1))
-            if field_type:
-                field_types[match.group(2)] = field_type.group(0)
+                r'^\s*(?:final|late\s+final|late|var)\s+([A-Z]\w*)\s+(\w+)\s*;',
+                class_body, re.MULTILINE):
+            field_types[match.group(2)] = match.group(1)
 
         dependencies = set()
         ctor_re = re.compile(r'\b' + re.escape(class_name) + r'(?:\.\w+)?\s*\(')
@@ -1326,7 +1324,8 @@ def scan_flutter(root, project_root=None):
             for part in parts:
                 this_param = re.search(r'\bthis\.(\w+)\b', part)
                 if this_param and this_param.group(1) in field_types:
-                    dependencies.update(refs(field_types[this_param.group(1)], class_name, fi))
+                    typed_parameter = field_types[this_param.group(1)]
+                    dependencies.update(refs(typed_parameter, class_name, fi))
                 else:
                     # Only retain identifiers that resolve to known architecture
                     # symbols in this file or its imports.
