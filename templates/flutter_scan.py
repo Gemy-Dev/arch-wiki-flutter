@@ -2109,7 +2109,7 @@ def scan_flutter(root, project_root=None):
                         owner = (p['start'], p['name'])
             d = {k: v for k, v in call.items() if k not in ('pos', 'context')}
             context = call.get('context') or ''
-            method_match = re.search(r'(?:method|function):([A-Za-z_$][\\w$]*)', context)
+            method_match = re.search(r'(?:method|function):([A-Za-z_$][A-Za-z0-9_$]*)', context)
             method_name = method_match.group(1) if method_match else None
             if not method_name and owner:
                 owner_class = next((c for c in fi['classes'] if c['name'] == owner[1]
