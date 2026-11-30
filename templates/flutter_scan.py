@@ -1453,7 +1453,11 @@ def scan_flutter(root, project_root=None):
                 wrapped = sorted({t.get('name') for t in (named.get('child') or [])
                                  if t.get('name') and t.get('name').endswith('Screen')})
                 creation_name = creation.get('name') or ''
-                type_name = creation_name.split('<', 1)[1].split('>', 1)[0].strip() if '<' in creation_name else ''
+                type_arguments = creation.get('typeArguments') or []
+                type_name = ', '.join(type_arguments) or (
+                    creation_name.split('<', 1)[1].split('>', 1)[0].strip()
+                    if '<' in creation_name else ''
+                )
                 if not implementation and not type_name and not name.startswith('Multi'):
                     continue
                 found.append({
