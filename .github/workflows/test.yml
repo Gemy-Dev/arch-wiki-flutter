@@ -68,7 +68,9 @@ jobs:
       - name: Debug Dart AST navigation on the Smart Home fixture
         if: matrix.name == 'Smart-Home-Animated-App-using-Flutter'
         run: |
-          dart run templates/dart_ast_analyzer/bin/dart_ast_analyzer.dart /tmp/flutter-project/lib/features/home/presentation/widgets/smart_room_page_view.dart > /tmp/flutter-ast.json
+          cd templates/dart_ast_analyzer
+          dart run bin/dart_ast_analyzer.dart /tmp/flutter-project/lib/features/home/presentation/widgets/smart_room_page_view.dart > /tmp/flutter-ast.json
+          cd ../..
           python - <<'PY'
           import json
           data = json.loads(open("/tmp/flutter-ast.json").read())
