@@ -13,6 +13,8 @@ import datetime
 import json
 import os
 import re
+import shutil
+import subprocess
 
 SKIP_DIRS = {'.dart_tool', 'build', '.git', '.idea', '.vscode', 'node_modules', 'ios', 'android',
              'macos', 'linux', 'windows', 'web', '.fvm', '.symlinks', 'Pods', 'coverage', '.firebase'}
@@ -627,6 +629,72 @@ NAV_RE = [
 ]
 
 
+
+def scan_navigation_ast(invocations):
+    """Build navigation edges from Dart AST call expressions, not source regex."""
+    out = []
+    route_methods = {
+        'push', 'pushReplacement', 'pushAndRemoveUntil', 'pushNamed',
+        'pushReplacementNamed', 'pushNamedAndRemoveUntil', 'popAndPushNamed',
+        'go', 'goNamed', 'replace', 'replaceNamed', 'navigate',
+        'to', 'off', 'offAll', 'toNamed', 'offNamed', 'offAllNamed',
+    }
+    for call in invocations:
+        method = call.get('method')
+        if method not in route_methods:
+            continue
+        args = call.get('arguments') or []
+        if method.endswith('Named') or method in ('pushNamed', 'pushReplacementNamed',
+                                                   'pushNamedAndRemoveUntil', 'popAndPushNamed'):
+            if args:
+                value = args[0].strip()
+                if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
+                    out.append(('path', value[1:-1], call.get('offset', 0)))
+            continue
+        constructors = call.get('destinationConstructors') or []
+        targets = []
+        for constructor in constructors:
+            name = (constructor.get('name') or '').split('<', 1)[0].split('.')[-1]
+            if name and (name.endswith(('Screen', 'Page', 'View')) or name.endswith('Route')):
+                targets.append(name)
+        # The first matching destination constructor is the closest route target
+        # in common Navigator/PageRouteBuilder patterns.
+        if targets:
+            kind = 'autoroute' if targets[0].endswith('Route') else 'class'
+            out.append((kind, targets[0], call.get('offset', 0)))
+    return out
+
+
+def _run_dart_ast(root, paths):
+    """Run the bundled Dart Analyzer frontend once for all project Dart files.
+
+    A missing Dart SDK or an unavailable analyzer dependency deliberately falls
+    back to the legacy parser so Python-only installations remain usable.
+    """
+    dart = shutil.which('dart')
+    tool_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dart_ast_analyzer')
+    if not dart or not os.path.isfile(os.path.join(tool_dir, 'pubspec.yaml')):
+        return {}, 'regex-fallback', 'Dart SDK or bundled analyzer tool unavailable'
+    try:
+        if not os.path.isfile(os.path.join(tool_dir, '.dart_tool', 'package_config.json')):
+            setup = subprocess.run([dart, 'pub', 'get'], cwd=tool_dir, capture_output=True,
+                                   text=True, timeout=180)
+            if setup.returncode:
+                return {}, 'regex-fallback', (setup.stderr or setup.stdout).strip()[-1200:]
+        result = subprocess.run(
+            [dart, 'run', 'bin/dart_ast_analyzer.dart', *[os.path.abspath(p) for p in paths]],
+            cwd=tool_dir, capture_output=True, text=True, timeout=240
+        )
+        if result.returncode:
+            return {}, 'regex-fallback', (result.stderr or result.stdout).strip()[-1200:]
+        payload = json.loads(result.stdout)
+        if not isinstance(payload, dict):
+            raise ValueError('Dart Analyzer returned a non-object payload')
+        return payload, 'dart-analyzer-ast', None
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, ValueError) as exc:
+        return {}, 'regex-fallback', str(exc)[:1200]
+
+
 def scan_navigation(nc):
     out = []
     for rx, kind in NAV_RE:
@@ -1148,17 +1216,21 @@ def scan_flutter(root, project_root=None):
 
     has = {'supabase': 'Supabase' in stack['backend'], 'firebase': 'Firebase' in stack['backend']}
     files = [(p, None) for p in _walk_dart(root)]
+    
     for name, pr in sorted(local_pkgs.items()):
         files += [(p, name) for p in _walk_dart(pr)]
     use_dirs = any(re.search(r'/lib/(?:\w+/)*?(?:features?|modules?)/', f.replace('\\', '/')) for f, _ in files)
 
     file_infos, symbols = [], {}
+    ast_results, dart_parser, dart_parser_warning = _run_dart_ast(root, [p for p, _ in files])
     for path, pkg in files:
         rel = os.path.relpath(path, root).replace('\\', '/')
         src = _read(path)
         nc, st = strip_dart(src)
-        classes = parse_classes(src, nc, st)
-        enums = parse_enums(src, nc, st)
+        ast = ast_results.get(os.path.abspath(path), {})
+        ast_ok = isinstance(ast, dict) and not ast.get('error')
+        classes = ast.get('classes', []) if ast_ok else parse_classes(src, nc, st)
+        enums = ast.get('enums', []) if ast_ok else parse_enums(src, nc, st)
         providers = []
         for m in VALUE_NOTIFIER_RE.finditer(nc):
             providers.append({'name': m.group(2), 'type': 'ValueNotifier', 'modifiers': [],
@@ -1203,8 +1275,11 @@ def scan_flutter(root, project_root=None):
         calls = scan_calls(nc, st, has)
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
                 'calls': calls, 'enums': enums, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
-                'nav': scan_navigation(nc), 'loc': src.count('\n') + 1,
-                'imports': re.findall(r'import\s+[\'"]([^\'"]+)', nc), 'packageRoot': (os.path.relpath(local_pkgs[pkg], root).replace('\\', '/') + '/lib') if pkg else 'lib'}
+                'nav': (scan_navigation_ast(ast.get('navigation', [])) if ast_ok
+                        else scan_navigation(nc)), 'loc': src.count('\n') + 1,
+                'imports': (ast.get('imports', []) if ast_ok else re.findall(r'import\s+[\'"]([^\'"]+)', nc)),
+                'ast': ast if ast_ok else None,
+                'packageRoot': (os.path.relpath(local_pkgs[pkg], root).replace('\\', '/') + '/lib') if pkg else 'lib'}
         file_infos.append(info)
         for c in classes:
             kind, sub = classify(c, rel)
