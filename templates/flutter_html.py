@@ -399,9 +399,9 @@ function build(){
     '<div class="diagram wide" id="dataflow-diagram"></div><h2>Relationships and evidence</h2>' +
     '<input class="search" placeholder="Filter relationships…" oninput="filt(this, \'flow-edges\')">' +
     '<table id="flow-edges"><tr><th>From</th><th>Layer</th><th>Relationship</th><th>To</th><th>Method</th><th>Evidence</th></tr>' +
-    (flow.edges.map(e=>{const n=flow.nodes.find(x=>x.name===e.from);return \'<tr><td><b>\'+esc(e.from)+\'</b></td><td>\'+esc(n?.layer||\'backend\')+\'</td><td>\'+esc(e.relation)+\'</td><td><code>\'+esc(e.to)+\'</code></td><td><code>\'+esc(e.method||\'\')+\'</code></td><td class="muted mono">\'+esc(e.file||\'\')+(e.line?\':\'+e.line:\'\')+\'</td></tr>\'}).join(\'\') || \'<tr><td colspan="6" class="muted">No provable relationships found</td></tr>\') +
+    (flow.edges.map(e=>{const n=flow.nodes.find(x=>x.name===e.from);return '<tr><td><b>'+esc(e.from)+'</b></td><td>'+esc(n?.layer||'backend')+'</td><td>'+esc(e.relation)+'</td><td><code>'+esc(e.to)+'</code></td><td><code>'+esc(e.method||'')+'</code></td><td class="muted mono">'+esc(e.file||'')+(e.line?':'+e.line:'')+'</td></tr>'}).join('') || '<tr><td colspan="6" class="muted">No provable relationships found</td></tr>') +
     '</table><h2>Backend call details</h2><table><tr><th>Owner</th><th>Method</th><th>Kind</th><th>Target</th><th>Operations</th><th>Evidence</th></tr>' +
-    D.backendCalls.map(c=>\'<tr><td>\'+esc(c.owner||\'top-level\')+\'</td><td><code>\'+esc(c.method||\'\')+\'</code></td><td>\'+esc(KIND_LABEL[c.kind]||c.kind)+\'</td><td><code>\'+esc(c.target)+\'</code></td><td>\'+chips(c.ops)+\'</td><td class="muted mono">\'+esc(c.file)+\':\'+c.line+\'</td></tr>\').join(\'\') + '</table></section>';
+    D.backendCalls.map(c=>'<tr><td>'+esc(c.owner||'top-level')+'</td><td><code>'+esc(c.method||'')+'</code></td><td>'+esc(KIND_LABEL[c.kind]||c.kind)+'</td><td><code>'+esc(c.target)+'</code></td><td>'+chips(c.ops)+'</td><td class="muted mono">'+esc(c.file)+':'+c.line+'</td></tr>').join('') + '</table></section>';
 
   h += `<section class="tab" id="t_backend"><h1>Backend</h1>`;
   if(sb && sb.present){
