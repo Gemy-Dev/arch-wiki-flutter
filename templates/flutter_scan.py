@@ -1408,19 +1408,19 @@ def scan_flutter(root, project_root=None):
                 'file': fi['path'], 'line': cls['line'], 'feature': fi['feature']
             })
         # GetX service registrations.
-        getx_re = re.compile(r'\\bGet\\.(put|lazyPut|create)\\s*(?:<([^>]+)>)?\\s*\\(')
+        getx_re = re.compile(r'\bGet\.(put|lazyPut|create)\s*(?:<([^>]+)>)?\s*\(')
         for match in getx_re.finditer(struct):
             close = match_brace(struct, match.end() - 1, '(', ')')
             body = source[match.start():close + 1]
-            created = re.search(r'=>\\s*(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', body)
+            created = re.search(r'=>\s*(?:\w+\.)?([A-Z]\w*)\s*\(', body)
             if not created:
-                created = re.search(r'\\b([A-Z]\\w*)\\s*\\(', body)
+                created = re.search(r'\b([A-Z]\w*)\s*\(', body)
             found.append({
                 'framework': 'getx', 'registration': match.group(1),
                 'type': (match.group(2) or '').strip(),
                 'implementation': created.group(1) if created else None,
                 'wrappedScreens': [], 'file': fi['path'],
-                'line': fi['src'].count('\\n', 0, match.start()) + 1,
+                'line': fi['src'].count('\n', 0, match.start()) + 1,
                 'feature': fi['feature']
             })
         return found
@@ -1454,11 +1454,11 @@ def scan_flutter(root, project_root=None):
                     body + state_body
                 ))
                 consumed_provider_names = set(re.findall(
-                    r'\\b(?:ref|widgetRef)\\.(?:watch|read|listen|select)\\s*\\(\\s*(\\w+Provider)\\b',
+                    r'\b(?:ref|widgetRef)\.(?:watch|read|listen|select)\s*\(\s*(\w+Provider)\b',
                     body + state_body
                 ))
                 consumed_types = set(re.findall(
-                    r'\\b(?:context\\.(?:read|watch|select)|Provider\\.of|Get\\.find)\\s*<\\s*([A-Z]\\w*)\\s*>',
+                    r'\b(?:context\.(?:read|watch|select)|Provider\.of|Get\.find)\s*<\s*([A-Z]\w*)\s*>',
                     body + state_body
                 ))
                 provider_targets = []
@@ -1466,7 +1466,7 @@ def scan_flutter(root, project_root=None):
                     if provider['name'] not in consumed_provider_names:
                         continue
                     provider_body = fi['nc'][provider['start']:provider['end'] + 1]
-                    created_provider = re.search(r'=>\\s*(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', provider_body)
+                    created_provider = re.search(r'=>\s*(?:\w+\.)?([A-Z]\w*)\s*\(', provider_body)
                     target = created_provider.group(1) if created_provider else (provider['generics'][0] if provider['generics'] else None)
                     if target:
                         provider_targets.extend(refs(target, c['name'], fi))
