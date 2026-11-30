@@ -1390,6 +1390,23 @@ def scan_flutter(root, project_root=None):
                 'line': fi['src'].count('\n', 0, match.start()) + 1,
                 'feature': fi['feature']
             })
+        # Injectable annotations are explicit registrations. The interface is
+        # inferred only from declared implements/extends relationships.
+        injectable_annotations = {'injectable', 'Injectable', 'singleton', 'Singleton',
+                                  'lazySingleton', 'LazySingleton', 'factory', 'Factory'}
+        for cls in fi['classes']:
+            annotations = set(cls.get('annotations', []))
+            matched = annotations & injectable_annotations
+            if not matched:
+                continue
+            declaration = ' '.join((cls.get('extends', ''), cls.get('implements', '')))
+            interface = re.search(r'\\b([A-Z]\\w*)\\b', declaration)
+            found.append({
+                'framework': 'injectable', 'registration': sorted(matched)[0],
+                'type': interface.group(1) if interface else cls['name'],
+                'implementation': cls['name'], 'wrappedScreens': [],
+                'file': fi['path'], 'line': cls['line'], 'feature': fi['feature']
+            })
         return found
 
     screens, states, repos, usecases, models, providers_out, widgets = [], [], [], [], [], [], 0
@@ -1416,9 +1433,16 @@ def scan_flutter(root, project_root=None):
                         c2['owner'] = c['name']
                 class_relations = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'], fi)
                 constructor_dependencies = constructor_refs(c, fi)
-                di_dependencies = sorted(set(
-                    name for binding in dependency_bindings
+                locator_types = set(re.findall(
+                    r'\\b(?:GetIt\\.I|GetIt\\.instance|\\w+|getIt)(?:\\.get)?\\s*<\\s*([A-Z]\\w*)\\s*>',
+                    body + state_body
+                ))
+                matched_bindings = [binding for binding in dependency_bindings
                     if c['name'] in binding.get('wrappedScreens', [])
+                    or binding.get('type') in locator_types
+                    or binding.get('implementation') in locator_types]
+                di_dependencies = sorted(set(
+                    name for binding in matched_bindings
                     for name in refs(binding.get('implementation') or '', c['name'], fi)
                 ))
                 entry.update({'widgetType': c['sub'], 'extends': c.get('extends', ''), 'with': c.get('with', ''),
