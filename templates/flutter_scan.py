@@ -969,8 +969,8 @@ LAYER_DIRS = {'presentation', 'domain', 'data', 'application', 'infrastructure',
               'viewmodels', 'view_models', 'logic', 'src', 'lib', 'components'}
 NAME_SUFFIXES = r'[_.](screen|page|view|body|cubit|bloc|state|event|provider|providers|notifier|controller|' \
                 r'view_model|viewmodel|store|repository_impl|repository|repo|service|model|entity|' \
-                r'remote_data_source|local_data_source|data_source|datasource|usecase|use_case|api|widget|dto|' \
-                r'interface|impl|utils?|helper|extension|constants?)$'
+                r'remote_data_source|local_data_source|remote_datasource|local_datasource|data_source|datasource|' \
+                r'usecase|use_case|api|widget|dto|routes?|interface|impl|utils?|helper|extension|constants?)$'
 SHARED = {'core', 'common', 'shared', 'utils', 'util', 'config', 'constants', 'theme', 'helpers', 'di', 'l10n',
           'generated', 'gen', 'routes', 'router', 'routing', 'app', 'widgets', 'services', 'network'}
 
@@ -979,25 +979,41 @@ def feature_of(rel, use_dirs):
     parts = rel.split('/')
     if parts and parts[0] == 'lib':
         parts = parts[1:]
-    if len(parts) > 2 and parts[0] in LAYER_DIRS:
-        if parts[1] in SHARED:
-            return 'core'
-        if parts[1] not in LAYER_DIRS:
-            return parts[1]
+    stem = re.sub(r'\.dart$', '', parts[-1])
+    stem2 = re.sub(NAME_SUFFIXES, '', stem)
+
+    # Explicit feature-first layouts are the strongest signal.
     if use_dirs:
         for i, p in enumerate(parts[:-1]):
             if p in FEATURE_DIRS and i + 1 < len(parts) - 1 and parts[i + 1] not in LAYER_DIRS:
                 return parts[i + 1]
         if len(parts) > 1 and parts[0] in SHARED:
             return 'core'
-    stem = re.sub(r'\.dart$', '', parts[-1])
-    stem2 = re.sub(NAME_SUFFIXES, '', stem)
+
+    # Layer-first projects often place a feature name in the file itself:
+    # data/datasources/remote/todo_remote_datasource.dart,
+    # domain/usecases/todo_usecase.dart, etc.
+    if not use_dirs and len(parts) > 1 and parts[0] in LAYER_DIRS:
+        if parts[0] == 'presentation' and len(parts) > 2:
+            if parts[1] in ('journey', 'module', 'modules') and parts[2] not in LAYER_DIRS:
+                return parts[2]
+        if len(parts) > 1 and parts[1] in SHARED:
+            return 'core'
+        if stem2 and stem2 != stem:
+            if stem2.startswith(('base_', 'shared_', 'common_')):
+                return 'core'
+            return stem2
+        if len(parts) > 1 and parts[1] not in LAYER_DIRS and parts[1] not in SHARED:
+            return parts[1]
+
     if not use_dirs and len(parts) > 1 and parts[0] not in SHARED and parts[0] not in LAYER_DIRS:
         return parts[0]  # lib/<feature>/{bloc,view,widgets}/... without a features/ folder
     if not use_dirs and len(parts) > 2 and (parts[0] in LAYER_DIRS or parts[0] in SHARED) \
             and parts[1] not in LAYER_DIRS and parts[1] not in SHARED:
         return parts[1]  # lib/{pages,providers,services}/<feature>/... (layer-first with domain folders)
     if stem2 == stem and (len(parts) == 1 or parts[0] in SHARED):
+        return 'core'
+    if stem2.startswith(('base_', 'shared_', 'common_')):
         return 'core'
     return stem2 or 'core'
 
