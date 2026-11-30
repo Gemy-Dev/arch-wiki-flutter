@@ -630,3 +630,71 @@ def test_cross_file_relationships_do_not_guess_when_imports_are_ambiguous(tmp_pa
     result = flutter_scan.scan_flutter(str(tmp_path))
     screen = next(item for item in result["screens"] if item["name"] == "HomeScreen")
     assert "SharedRepository" not in screen["uses"]
+
+
+
+def test_screen_constructor_dependencies_link_imported_state_and_repository(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: constructor_injection_app\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    presentation = lib / "features" / "todo" / "presentation"
+    domain = lib / "features" / "todo" / "domain"
+    data = lib / "features" / "todo" / "data"
+    presentation.mkdir(parents=True)
+    domain.mkdir(parents=True)
+    data.mkdir(parents=True)
+
+    (domain / "todo_cubit.dart").write_text(
+        "class TodoCubit extends Cubit<TodoState> {}\n", encoding="utf-8"
+    )
+    (data / "todo_repository.dart").write_text(
+        "abstract class TodoRepository {}\n", encoding="utf-8"
+    )
+    (presentation / "todo_screen.dart").write_text(
+        "import '../domain/todo_cubit.dart';\n"
+        "import '../data/todo_repository.dart';\n"
+        "class TodoScreen extends StatelessWidget {\n"
+        "  final TodoCubit cubit;\n"
+        "  final TodoRepository repository;\n"
+        "  const TodoScreen({super.key, required this.cubit, required this.repository});\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    result = flutter_scan.scan_flutter(str(tmp_path))
+    screen = next(item for item in result["screens"] if item["name"] == "TodoScreen")
+    assert screen["constructorDependencies"] == ["TodoCubit", "TodoRepository"]
+    assert {"TodoCubit", "TodoRepository"} <= set(screen["uses"])
+
+
+def test_screen_constructor_does_not_link_unimported_duplicate_dependencies(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: constructor_scope_app\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    feature = lib / "features" / "todo"
+    screen_dir = feature / "presentation"
+    screen_dir.mkdir(parents=True)
+    (feature / "data").mkdir()
+    (lib / "features" / "users" / "data").mkdir(parents=True)
+    (feature / "data" / "todo_repository.dart").write_text(
+        "abstract class TodoRepository {}\n", encoding="utf-8"
+    )
+    (lib / "features" / "users" / "data" / "todo_repository.dart").write_text(
+        "abstract class TodoRepository {}\n", encoding="utf-8"
+    )
+    (screen_dir / "todo_screen.dart").write_text(
+        "class TodoScreen extends StatelessWidget {\n"
+        "  final TodoRepository repository;\n"
+        "  const TodoScreen({required this.repository});\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    result = flutter_scan.scan_flutter(str(tmp_path))
+    screen = next(item for item in result["screens"] if item["name"] == "TodoScreen")
+    assert screen["constructorDependencies"] == []
+    assert "TodoRepository" not in screen["uses"]
