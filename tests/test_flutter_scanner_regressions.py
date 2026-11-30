@@ -962,3 +962,46 @@ def test_generic_args_preserves_commas_inside_function_and_record_types():
     assert flutter_scan._generic_args(
         "Provider<(String, int)>(create: makeProvider)"
     ) == ["(String, int)"]
+
+
+
+def test_ast_rest_calls_detect_only_imported_dio_and_http_clients():
+    ast = {
+        "networkImports": [
+            {"uri": "package:dio/dio.dart", "prefix": ""},
+            {"uri": "package:http/http.dart", "prefix": "net"},
+        ],
+        "networkClients": [
+            {"name": "_dio", "type": "Dio", "initializer": ""},
+            {"name": "client", "type": "net.Client", "initializer": ""},
+        ],
+        "invocations": [
+            {"method": "get", "target": "_dio", "arguments": ["'/users'"], "offset": 10},
+            {"method": "post", "target": "client", "arguments": ["Uri.parse('/orders')"], "offset": 30},
+            {"method": "delete", "target": "net", "arguments": ["'/sessions'"], "offset": 50},
+            {"method": "get", "target": "unrelated", "arguments": ["'/not-api'"], "offset": 70},
+            {"method": "where", "target": "_db.collection('users')", "arguments": ["'active'"], "offset": 90},
+        ],
+    }
+    calls = flutter_scan._scan_ast_rest_calls(ast, [])
+    assert [(call["target"], call["ops"]) for call in calls] == [
+        ("/users", ["GET"]),
+        ("/orders", ["POST"]),
+        ("/sessions", ["DELETE"]),
+    ]
+
+
+def test_ast_rest_calls_support_dio_created_without_explicit_variable_type():
+    ast = {
+        "networkImports": [{"uri": "package:dio/dio.dart", "prefix": ""}],
+        "networkClients": [
+            {"name": "api", "type": "", "initializer": "Dio(BaseOptions())"},
+        ],
+        "invocations": [
+            {"method": "put", "target": "api", "arguments": ["endpoint"], "offset": 5},
+        ],
+    }
+    calls = flutter_scan._scan_ast_rest_calls(ast, [])
+    assert calls == [{
+        "kind": "rest", "target": "endpoint", "ops": ["PUT"], "pos": 5,
+    }]

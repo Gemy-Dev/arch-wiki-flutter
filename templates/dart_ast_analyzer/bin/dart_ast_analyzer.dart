@@ -55,6 +55,8 @@ class _Collector extends RecursiveAstVisitor<void> {
   final List<Map<String, Object?>> classes = [];
   final List<Map<String, Object?>> enums = [];
   final List<String> imports = [];
+  final List<Map<String, Object?>> networkImports = [];
+  final List<Map<String, Object?>> networkClients = [];
   final List<Map<String, Object?>> navigation = [];
   final List<Map<String, Object?>> invocations = [];
   final List<Map<String, Object?>> creations = [];
@@ -132,8 +134,32 @@ class _Collector extends RecursiveAstVisitor<void> {
 
   @override
   void visitImportDirective(ImportDirective node) {
-    imports.add(node.uri.stringValue ?? node.uri.toSource().replaceAll("'", ''));
+    final uri = node.uri.stringValue ?? node.uri.toSource().replaceAll("'", '');
+    imports.add(uri);
+    if (uri.startsWith('package:dio/') || uri.startsWith('package:http/')) {
+      networkImports.add({'uri': uri, 'prefix': node.prefix?.name ?? ''});
+    }
     super.visitImportDirective(node);
+  }
+
+  @override
+  void visitVariableDeclarationList(VariableDeclarationList node) {
+    final declaredType = node.type?.toSource() ?? '';
+    for (final variable in node.variables) {
+      final initializer = variable.initializer?.toSource() ?? '';
+      final isDio = declaredType == 'Dio' ||
+          RegExp(r'^(?:const\\s+)?Dio\\s*\\(').hasMatch(initializer);
+      final isHttpClient = declaredType.endsWith('.Client') ||
+          declaredType == 'Client';
+      if (isDio || isHttpClient) {
+        networkClients.add({
+          'name': variable.name.lexeme,
+          'type': declaredType,
+          'initializer': initializer,
+        });
+      }
+    }
+    super.visitVariableDeclarationList(node);
   }
 
   @override
@@ -238,6 +264,8 @@ Future<void> main(List<String> args) async {
         'classes': collector.classes,
         'enums': collector.enums,
         'imports': collector.imports,
+        'networkImports': collector.networkImports,
+        'networkClients': collector.networkClients,
         'navigation': collector.navigation,
         'invocations': collector.invocations,
         'creations': collector.creations,

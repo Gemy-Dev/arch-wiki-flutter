@@ -416,6 +416,58 @@ SB_OPS = ['select', 'insert', 'update', 'upsert', 'delete', 'stream']
 FS_OPS = ['get', 'set', 'add', 'update', 'delete', 'snapshots']
 
 
+
+def _scan_ast_rest_calls(ast, imports):
+    """Extract Dio and package:http requests from Dart Analyzer invocation facts."""
+    calls = []
+    network_imports = ast.get('networkImports') or []
+    dio_available = any(
+        item.get('uri', '').startswith('package:dio/')
+        for item in network_imports
+    )
+    http_prefixes = {
+        item.get('prefix') or 'http'
+        for item in network_imports
+        if item.get('uri', '').startswith('package:http/')
+    }
+    clients = ast.get('networkClients') or []
+    dio_clients = {
+        item.get('name') for item in clients
+        if item.get('type') == 'Dio'
+        or re.match(r'^(?:const\\s+)?Dio\\s*\\(', item.get('initializer', ''))
+    }
+    http_clients = {
+        item.get('name') for item in clients
+        if item.get('type', '').endswith('.Client') or item.get('type') == 'Client'
+    }
+    methods = {'get', 'post', 'put', 'patch', 'delete', 'head'}
+    for invocation in ast.get('invocations') or []:
+        method = invocation.get('method', '').lower()
+        if method not in methods:
+            continue
+        receiver = (invocation.get('target') or '').strip()
+        is_dio = dio_available and receiver in dio_clients
+        is_http = (
+            receiver in http_clients
+            or any(receiver == prefix or receiver.startswith(prefix + '.Client')
+                   for prefix in http_prefixes)
+        )
+        if not (is_dio or is_http):
+            continue
+        args = invocation.get('arguments') or []
+        endpoint = args[0].strip() if args else 'dynamic endpoint'
+        literal = re.match(r"""^(?:Uri\\.parse\\(\\s*)?(['"])(.*?)\\1\\s*\\)?$""", endpoint, re.S)
+        if literal:
+            endpoint = literal.group(2)
+        calls.append({
+            'kind': 'rest',
+            'target': endpoint or 'dynamic endpoint',
+            'ops': [method.upper()],
+            'pos': invocation.get('offset', 0),
+        })
+    return calls
+
+
 def scan_calls(nc, st, has):
     calls = []
 
@@ -1327,6 +1379,11 @@ def scan_flutter(root, project_root=None):
                                   'line': src.count('\n', 0, m.start()) + 1})
 
         calls = scan_calls(nc, st, has)
+        if ast_ok:
+            # REST method recognition comes from Dart AST; retain the legacy
+            # scanner only for non-REST backend formats and SDK-less fallback.
+            calls = [call for call in calls if call.get('kind') != 'rest']
+            calls.extend(_scan_ast_rest_calls(ast, ast.get('imports') or []))
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
                 'calls': calls, 'enums': enums, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
                 'nav': (ast.get('navigation', []) if ast_ok else scan_navigation(nc)), 'loc': src.count('\n') + 1,
