@@ -2109,20 +2109,23 @@ def scan_flutter(root, project_root=None):
             d = {k: v for k, v in call.items() if k not in ('pos', 'context')}
             context = call.get('context') or ''
             method_match = re.search(r'(?:method|function):([A-Za-z_$][\\w$]*)', context)
-            if not method_match and owner:
+            method_name = method_match.group(1) if method_match else None
+            if not method_name and owner:
                 owner_class = next((c for c in fi['classes'] if c['name'] == owner[1]
                                     and c['start'] <= call['pos'] <= c['end']), None)
                 if owner_class:
                     prefix = fi['src'][owner_class['start']:call['pos']]
-                    declarations = list(re.finditer(
-                        r'^[ \\t]*(?:[A-Za-z0-9_<>,.? ]+[ \\t]+)?'
-                        r'([A-Za-z_][A-Za-z0-9_]*)[ \\t]*\\([^;{}]*\\)[ \\t]*(?:async[ \\t]*)?\\{',
-                        prefix, re.M))
-                    if declarations:
-                        method_match = declarations[-1]
+                    for source_line in prefix.splitlines():
+                        line = source_line.strip()
+                        if '(' not in line or ')' not in line or '{' not in line:
+                            continue
+                        candidate = line.split('(', 1)[0].split()
+                        candidate = candidate[-1] if candidate else ''
+                        if candidate.isidentifier() and candidate not in {'if', 'for', 'while', 'switch', 'catch'}:
+                            method_name = candidate
             d.update({'file': fi['path'], 'line': fi['src'].count('\\n', 0, call['pos']) + 1,
                       'owner': owner[1] if owner else None, 'feature': fi['feature'],
-                      'method': method_match.group(1) if method_match else None})
+                      'method': method_name})
             calls_out.append(d)
         for r in fi['routes']:
             r = dict(r); r['file'] = fi['path']
