@@ -158,7 +158,7 @@ def test_common_flutter_state_management_classes_are_classified(tmp_path):
         "class ProfileController extends GetxController {}\n"
         "class ProfileViewModel extends BaseViewModel {}\n"
         "class _CounterStore with Store {}\n"
-        "class AppSession extends _$AppSession {}\n",
+        "@riverpod\\nclass AppSession extends _$AppSession {}\\n",
         encoding="utf-8",
     )
 
