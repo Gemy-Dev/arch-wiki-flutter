@@ -434,7 +434,7 @@ def _scan_ast_rest_calls(ast, imports):
     dio_clients = {
         item.get('name') for item in clients
         if item.get('type') == 'Dio'
-        or re.match(r'^(?:const\\s+)?Dio\\s*\\(', item.get('initializer', ''))
+        or re.match(r'^(?:const\s+)?Dio\s*\(', item.get('initializer', ''))
     }
     http_clients = {
         item.get('name') for item in clients
@@ -456,7 +456,7 @@ def _scan_ast_rest_calls(ast, imports):
             continue
         args = invocation.get('arguments') or []
         endpoint = args[0].strip() if args else 'dynamic endpoint'
-        literal = re.match(r"""^(?:Uri\\.parse\\(\\s*)?(['"])(.*?)\\1\\s*\\)?$""", endpoint, re.S)
+        literal = re.match(r"""^(?:Uri\.parse\(\s*)?(['"])(.*?)\1\s*\)?$""", endpoint, re.S)
         if literal:
             endpoint = literal.group(2)
         calls.append({
