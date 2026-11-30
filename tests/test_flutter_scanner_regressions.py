@@ -1064,3 +1064,44 @@ def test_ast_supabase_calls_extract_table_operations_and_filters():
         "kind": "table", "target": "orders", "ops": ["select"],
         "pos": 5, "filters": ["user_id"], "dynamic": False,
     }]
+
+
+def test_ast_rest_resolves_local_uri_variable_and_cross_file_string_constant():
+    ast = {
+        "networkImports": [{"uri": "package:http/http.dart", "prefix": "http"}],
+        "networkClients": [{"name": "_http", "type": "http.Client"}],
+        "variables": [{
+            "name": "url", "initializer": "Uri.parse(AppConstants.cloudFunUrl)",
+            "context": "method:send@100", "className": "", "offset": 120,
+        }],
+        "invocations": [{
+            "method": "post", "target": "http", "arguments": ["url"],
+            "context": "method:send@100", "offset": 160,
+        }],
+    }
+    constants = {
+        "AppConstants.cloudFunUrl":
+            "'https://us-central1-test-medical-80e1b.cloudfunctions.net/app'"
+    }
+    calls = flutter_scan._scan_ast_rest_calls(ast, ast.get("imports", []), constants)
+    assert calls[0]["target"] == "https://us-central1-test-medical-80e1b.cloudfunctions.net/app"
+
+
+def test_ast_firestore_operations_are_scoped_to_enclosing_method():
+    ast = {
+        "imports": ["package:cloud_firestore/cloud_firestore.dart"],
+        "backendClients": [{"name": "_db", "type": "FirebaseFirestore"}],
+        "invocations": [
+            {"method": "collection", "target": "_db", "arguments": ["'deals'"],
+             "source": "_db.collection('deals')", "context": "method:create@1", "offset": 10},
+            {"method": "add", "target": "_db.collection('deals')", "arguments": ["data"],
+             "source": "_db.collection('deals').add(data)", "context": "method:create@1", "offset": 20},
+            {"method": "collection", "target": "_db", "arguments": ["'deals'"],
+             "source": "_db.collection('deals')", "context": "method:delete@100", "offset": 110},
+            {"method": "delete", "target": "_db.collection('deals')", "arguments": [],
+             "source": "_db.collection('deals').doc(id).delete()", "context": "method:delete@100", "offset": 120},
+        ],
+    }
+    calls = flutter_scan._scan_ast_firebase_calls(ast)
+    assert calls[0]["ops"] == ["add"]
+    assert calls[1]["ops"] == ["delete"]
