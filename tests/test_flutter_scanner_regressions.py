@@ -490,3 +490,33 @@ def test_flutter_html_generator_writes_all_architecture_artifacts(tmp_path):
     assert enum_model['values'] == ['idle', 'loading', 'ready']
     assert 'AppStatus' in html and 'm.values||[]' in html
     assert '<span class="chip">enum</span>' in html
+
+
+def test_layer_first_data_files_are_grouped_by_feature_not_layer_folder():
+    assert flutter_scan.feature_of(
+        "lib/data/datasources/remote/todo_remote_datasource.dart", False
+    ) == "todo"
+    assert flutter_scan.feature_of(
+        "lib/data/datasources/local/todo_local_datasource.dart", False
+    ) == "todo"
+    assert flutter_scan.feature_of(
+        "lib/domain/usescases/todo_usecase.dart", False
+    ) == "todo"
+    assert flutter_scan.feature_of(
+        "lib/data/models/todo_model.dart", False
+    ) == "todo"
+    assert flutter_scan.feature_of(
+        "lib/data/datasources/local/local_database/base_local_database.dart", False
+    ) == "core"
+    assert flutter_scan.feature_of(
+        "lib/common/http/http_client.dart", False
+    ) == "core"
+
+
+def test_layer_first_presentation_journey_uses_nested_feature_name():
+    assert flutter_scan.feature_of(
+        "lib/presentation/journey/todo/bloc/todo_bloc.dart", False
+    ) == "todo"
+    assert flutter_scan.feature_of(
+        "lib/presentation/journey/dashboard/dashboard_screen.dart", False
+    ) == "dashboard"
