@@ -417,6 +417,26 @@ FS_OPS = ['get', 'set', 'add', 'update', 'delete', 'snapshots']
 
 
 
+def _ast_method_name(context):
+    """Return the full enclosing Dart method/function name from analyzer context."""
+    match = re.search(r'(?:method|function):([A-Za-z_$][A-Za-z0-9_$]*)', context or '')
+    return match.group(1) if match else None
+
+
+def _fallback_method_name(source):
+    """Infer a method name from the closest method declaration in a source prefix."""
+    candidate_name = None
+    for source_line in source.splitlines():
+        line = source_line.strip()
+        if '(' not in line or ')' not in line or '{' not in line:
+            continue
+        candidate = line.split('(', 1)[0].split()
+        candidate = candidate[-1] if candidate else ''
+        if candidate.isidentifier() and candidate not in {'if', 'for', 'while', 'switch', 'catch'}:
+            candidate_name = candidate
+    return candidate_name
+
+
 def _scan_ast_rest_calls(ast, imports, project_constants=None):
     """Extract Dio and package:http requests from Dart Analyzer invocation facts."""
     calls = []
@@ -465,6 +485,7 @@ def _scan_ast_rest_calls(ast, imports, project_constants=None):
             'target': endpoint or 'dynamic endpoint',
             'ops': [method.upper()],
             'pos': invocation.get('offset', 0),
+            **({'context': invocation.get('context')} if invocation.get('context') else {}),
         })
     return calls
 
@@ -585,7 +606,7 @@ def _scan_ast_firebase_calls(ast):
                 {'get', 'set', 'add', 'update', 'delete', 'snapshots'}, item.get('context')
             )
             calls.append({'kind': 'collection', 'target': path,
-                          'ops': ops or ['ref'], 'pos': pos, 'group': method == 'collectionGroup'})
+                          'ops': ops or ['ref'], 'pos': pos, **({'context': item.get('context')} if item.get('context') else {}), 'group': method == 'collectionGroup'})
 
         if firestore_enabled and method == 'doc' and (
             target in firestore_clients or target.startswith('FirebaseFirestore.instance')
@@ -598,7 +619,7 @@ def _scan_ast_firebase_calls(ast):
                     'kind': 'collection', 'target': '/'.join(normalized[:-1]),
                     'ops': _ast_chain_operations(invocations, source,
                         {'get', 'set', 'update', 'delete', 'snapshots'}, item.get('context'))[0] or ['ref'],
-                    'pos': pos, 'document': '/'.join(normalized), 'group': False,
+                    'pos': pos, **({'context': item.get('context')} if item.get('context') else {}), 'document': '/'.join(normalized), 'group': False,
                 })
 
         if auth_enabled and method in {
@@ -663,7 +684,7 @@ def _scan_ast_supabase_calls(ast):
                 invocations, source, {'select', 'insert', 'update', 'upsert', 'delete'}, item.get('context')
             )
             calls.append({'kind': 'table', 'target': literal, 'ops': ops or ['select'],
-                          'pos': pos, 'filters': filters, 'dynamic': False})
+                          'pos': pos, **({'context': item.get('context')} if item.get('context') else {}), 'filters': filters, 'dynamic': False})
 
         if method == 'from' and literal and '.storage' in target:
             ops, _ = _ast_chain_operations(
@@ -2106,9 +2127,18 @@ def scan_flutter(root, project_root=None):
                 for p in fi['providers']:
                     if p['start'] <= call['pos'] <= p['end']:
                         owner = (p['start'], p['name'])
-            d = {k: v for k, v in call.items() if k != 'pos'}
-            d.update({'file': fi['path'], 'line': fi['src'].count('\n', 0, call['pos']) + 1,
-                      'owner': owner[1] if owner else None, 'feature': fi['feature']})
+            d = {k: v for k, v in call.items() if k not in ('pos', 'context')}
+            context = call.get('context') or ''
+            method_name = _ast_method_name(context)
+            if (not method_name or len(method_name) == 1) and owner:
+                owner_class = next((c for c in fi['classes'] if c['name'] == owner[1]
+                                    and c['start'] <= call['pos'] <= c['end']), None)
+                if owner_class:
+                    prefix = fi['src'][owner_class['start']:call['pos']]
+                    method_name = _fallback_method_name(prefix) or method_name
+            d.update({'file': fi['path'], 'line': fi['src'].count('\\n', 0, call['pos']) + 1,
+                      'owner': owner[1] if owner else None, 'feature': fi['feature'],
+                      'method': method_name})
             calls_out.append(d)
         for r in fi['routes']:
             r = dict(r); r['file'] = fi['path']
@@ -2220,6 +2250,67 @@ def scan_flutter(root, project_root=None):
                                     or any(pn in sc['uses'] for pn in s['providers']))
     for sc in screens:
         sc['state'] = sorted({st['name'] for st in states if sc['name'] in st['usedByScreens']})
+
+    # ---- evidence-based application data flow
+    flow_nodes = {}
+    for layer, items in (('screen', screens), ('state', states), ('provider', providers_out),
+                         ('usecase', usecases), ('repository', repos)):
+        for item in items:
+            flow_nodes[item['name']] = {'name': item['name'], 'layer': layer,
+                                        'file': item.get('file'), 'line': item.get('line'),
+                                        'feature': item.get('feature')}
+    flow_edges, flow_seen = [], set()
+
+    def add_flow_edge(source, target, relation, file=None, line=None, method=None):
+        if not source or not target or source == target:
+            return
+        key = (source, target, relation, method or '')
+        if key in flow_seen:
+            return
+        flow_seen.add(key)
+        flow_edges.append({'from': source, 'to': target, 'relation': relation,
+                           'file': file, 'line': line, 'method': method})
+
+    for screen in screens:
+        for state_name in screen.get('state', []):
+            add_flow_edge(screen['name'], state_name, 'renders / consumes',
+                          screen.get('file'), screen.get('line'))
+
+    for item in states + providers_out + usecases + repos:
+        source_name = item['name']
+        source_layer = flow_nodes.get(source_name, {}).get('layer')
+        allowed = {'state': {'provider', 'usecase', 'repository'},
+                   'provider': {'state', 'usecase', 'repository'},
+                   'usecase': {'repository', 'provider'},
+                   'repository': {'repository'}}.get(source_layer, set())
+        implemented_interfaces = set(re.split(r'[, ]+', item.get('implements') or ''))
+        for target_name in item.get('uses', []):
+            if source_layer == 'repository' and target_name in implemented_interfaces:
+                continue
+            target_node = flow_nodes.get(target_name)
+            if target_node and target_node['layer'] in allowed:
+                add_flow_edge(source_name, target_name, 'depends on',
+                              item.get('file'), item.get('line'))
+        if source_layer == 'provider' and item.get('creates') in flow_nodes:
+            add_flow_edge(source_name, item['creates'], 'creates state',
+                          item.get('file'), item.get('line'))
+
+    # Interface-to-implementation edges make injected abstractions traceable to
+    # their concrete repository/data-source implementation.
+    for implementation in repos:
+        for interface in re.split(r'[, ]+', implementation.get('implements') or ''):
+            interface = interface.split('<', 1)[0].strip()
+            if interface in flow_nodes and interface != implementation['name']:
+                add_flow_edge(interface, implementation['name'], 'implemented by',
+                              implementation.get('file'), implementation.get('line'))
+
+    for call in calls_out:
+        owner = call.get('owner')
+        owner_node = flow_nodes.get(owner)
+        if owner_node:
+            relation = 'calls backend directly' if owner_node['layer'] in ('screen', 'state') else 'calls backend'
+            add_flow_edge(owner, call['kind'] + ':' + call['target'], relation,
+                          call.get('file'), call.get('line'), call.get('method'))
 
     # ---- backend resources from code
     sb = scan_supabase_project(project_root) if has['supabase'] or os.path.isdir(os.path.join(project_root, 'supabase')) else None
@@ -2351,7 +2442,7 @@ def scan_flutter(root, project_root=None):
         meta['dartParserWarning'] = dart_parser_warning
     stats = {'dartFiles': len(file_infos), 'loc': sum(f['loc'] for f in file_infos), 'screens': len(screens),
              'stateHolders': len(states), 'providers': len(providers_out), 'repositories': len(repos),
-             'models': len(models), 'widgets': widgets, 'routes': len(routes), 'backendCalls': len(calls_out),
+             'models': len(models), 'widgets': widgets, 'routes': len(routes), 'backendCalls': len(calls_out), 'dataFlowEdges': len(flow_edges),
              'features': len([f for f in features if f['id'] != 'core'])}
     base_urls = sorted({m.group(1) for fi in file_infos
                         for m in re.finditer(r'baseUrl\s*[:=]\s*[\'"]([^\'"]+)', fi['nc'])})
@@ -2370,4 +2461,5 @@ def scan_flutter(root, project_root=None):
             'providers': providers_out, 'dependencyBindings': dependency_bindings,
             'repositories': repos, 'usecases': usecases, 'models': models,
             'routes': routes, 'navigation': [e for e in nav_edges if e.get('toScreen')],
-            'backendCalls': calls_out, 'backend': backend, 'findings': findings}
+            'backendCalls': calls_out, 'dataFlow': {'nodes': list(flow_nodes.values()), 'edges': flow_edges},
+            'backend': backend, 'findings': findings}

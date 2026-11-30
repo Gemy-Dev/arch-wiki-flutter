@@ -1105,3 +1105,62 @@ def test_ast_firestore_operations_are_scoped_to_enclosing_method():
     calls = flutter_scan._scan_ast_firebase_calls(ast)
     assert calls[0]["ops"] == ["add"]
     assert calls[1]["ops"] == ["delete"]
+
+
+
+def test_data_flow_links_screen_state_repository_remote_source_and_backend_method(tmp_path):
+    (tmp_path / 'pubspec.yaml').write_text(
+        'name: data_flow_app\ndependencies:\n  flutter:\n    sdk: flutter\n  flutter_bloc: ^8.0.0\n  dio: ^5.0.0\n',
+        encoding='utf-8',
+    )
+    lib = tmp_path / 'lib'
+    lib.mkdir()
+    (lib / 'orders.dart').write_text(
+        "import 'package:dio/dio.dart';\n"
+        "import 'package:flutter_bloc/flutter_bloc.dart';\n"
+        'abstract class OrdersRepository {}\n'
+        'class OrdersCubit extends Cubit<int> {\n'
+        '  final OrdersRepository repository;\n'
+        '  OrdersCubit(this.repository);\n'
+        '}\n'
+        'class OrdersRepositoryImpl implements OrdersRepository {\n'
+        '  final OrdersRemoteDataSource remote;\n'
+        '  OrdersRepositoryImpl(this.remote);\n'
+        '}\n'
+        'class OrdersRemoteDataSource {\n'
+        '  final Dio dio;\n'
+        '  OrdersRemoteDataSource(this.dio);\n'
+        '  Future<void> loadOrders() async { await dio.get(\'/orders\'); }\n'
+        '}\n'
+        'class OrdersScreen extends StatelessWidget {\n'
+        '  final OrdersCubit cubit;\n'
+        '  const OrdersScreen({super.key, required this.cubit});\n'
+        '}\n',
+        encoding='utf-8',
+    )
+    result = flutter_scan.scan_flutter(str(tmp_path))
+    edges = result['dataFlow']['edges']
+    pairs = {(edge['from'], edge['to']) for edge in edges}
+    assert ('OrdersScreen', 'OrdersCubit') in pairs
+    assert ('OrdersCubit', 'OrdersRepositoryImpl') in pairs or ('OrdersCubit', 'OrdersRepository') in pairs
+    assert ('OrdersRepositoryImpl', 'OrdersRemoteDataSource') in pairs
+    assert ('OrdersRepository', 'OrdersRepositoryImpl') in pairs
+    assert ('OrdersRepositoryImpl', 'OrdersRepository') not in pairs
+    call = next(call for call in result['backendCalls'] if call['target'] == '/orders')
+    assert call['owner'] == 'OrdersRemoteDataSource'
+    assert call['method'] == 'loadOrders'
+    assert any(edge['from'] == 'OrdersRemoteDataSource' and edge['to'] == 'rest:/orders'
+               for edge in edges)
+
+
+
+def test_ast_method_context_preserves_full_method_identifier():
+    assert flutter_scan._ast_method_name('method:loadOrders@123') == 'loadOrders'
+    assert flutter_scan._ast_method_name('function:buildDashboard@456') == 'buildDashboard'
+    assert flutter_scan._ast_method_name('closure@789') is None
+
+
+
+def test_fallback_method_name_reads_multiline_typed_declaration():
+    source = '''class ClientRemoteDataSource {\n  Future<List<ClientModel>> getClients() async {\n    return <ClientModel>[];\n  }\n'''
+    assert flutter_scan._fallback_method_name(source) == 'getClients'
