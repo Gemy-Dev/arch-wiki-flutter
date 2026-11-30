@@ -1502,9 +1502,9 @@ def scan_flutter(root, project_root=None):
                                         if p.get('type') == '@riverpod' and p['name'] == provider_name), None)
                         if generated:
                             generated_source = provider_file['nc'][generated['start']:generated['start'] + 900]
-                            generated_target = re.search(r'=>\\s*(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', generated_source)
+                            generated_target = re.search(r'=>\s*(?:\w+\.)?([A-Z]\w*)\s*\(', generated_source)
                             if not generated_target:
-                                generated_target = re.search(r'\\breturn\\s+(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', generated_source)
+                                generated_target = re.search(r'\breturn\s+(?:\w+\.)?([A-Z]\w*)\s*\(', generated_source)
                             if generated_target:
                                 provider_targets.extend(refs(generated_target.group(1), c['name'], fi))
                                 continue
