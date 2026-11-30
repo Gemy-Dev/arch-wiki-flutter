@@ -847,3 +847,30 @@ def test_markdown_report_includes_di_bindings_and_screen_links():
     assert "TodoScreen** DI dependencies" in markdown
     assert "Dependency injection bindings" in flutter_html.PAGE
     assert "D.dependencyBindings.map" in flutter_html.PAGE
+
+
+def test_multi_bloc_provider_links_all_registered_dependencies_to_child_screen(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: multi_provider_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n  flutter_bloc: ^8.0.0\\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"; lib.mkdir()
+    (lib / "dashboard_screen.dart").write_text(
+        "class TodoCubit extends Cubit<int> {}\\n"
+        "class ProfileCubit extends Cubit<int> {}\\n"
+        "class DashboardScreen extends StatelessWidget {}\\n"
+        "Widget buildDashboard() => MultiBlocProvider(\\n"
+        "  providers: [\\n"
+        "    BlocProvider(create: (_) => TodoCubit()),\\n"
+        "    BlocProvider(create: (_) => ProfileCubit()),\\n"
+        "  ],\\n"
+        "  child: DashboardScreen(),\\n"
+        ");\\n",
+        encoding="utf-8",
+    )
+    result = flutter_scan.scan_flutter(str(tmp_path))
+    screen = next(item for item in result["screens"] if item["name"] == "DashboardScreen")
+    assert {"TodoCubit", "ProfileCubit"} <= set(screen["diDependencies"])
+    scoped = [binding for binding in result["dependencyBindings"]
+              if binding.get("scope") == "MultiBlocProvider"]
+    assert {binding["implementation"] for binding in scoped} >= {"TodoCubit", "ProfileCubit"}
