@@ -1416,10 +1416,11 @@ def scan_flutter(root, project_root=None):
                         c2['owner'] = c['name']
                 class_relations = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'], fi)
                 constructor_dependencies = constructor_refs(c, fi)
-                di_dependencies = sorted(set(refs(binding.get('implementation') or '', c['name'], fi)
-                                            for binding in dependency_bindings
-                                            if c['name'] in binding.get('wrappedScreens', [])))
-                di_dependencies = sorted(set(name for group in di_dependencies for name in group))
+                di_dependencies = sorted(set(
+                    name for binding in dependency_bindings
+                    if c['name'] in binding.get('wrappedScreens', [])
+                    for name in refs(binding.get('implementation') or '', c['name'], fi)
+                ))
                 entry.update({'widgetType': c['sub'], 'extends': c.get('extends', ''), 'with': c.get('with', ''),
                               'implements': c.get('implements', ''),
                               'constructorDependencies': constructor_dependencies,
