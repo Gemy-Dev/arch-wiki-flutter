@@ -98,6 +98,34 @@ jobs:
           print("AST DI/provider fixture passed:", bindings)
           PY
           cd ../..
+      - name: Verify backend API extraction from Dart AST
+        run: |
+          cd templates/dart_ast_analyzer
+          dart run bin/dart_ast_analyzer.dart ../../tests/fixtures/flutter_api_ast/lib/api_clients.dart > /tmp/flutter-api-ast.json
+          python - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          repo_root = Path.cwd().parents[1]
+          sys.path.insert(0, str(repo_root / "templates"))
+          from flutter_scan import _scan_ast_firebase_calls, _scan_ast_rest_calls, _scan_ast_supabase_calls
+
+          ast = next(iter(json.loads(Path("/tmp/flutter-api-ast.json").read_text()).values()))
+          assert not ast.get("error") and not ast.get("parseErrors"), ast
+          rest = _scan_ast_rest_calls(ast, ast.get("imports", []))
+          assert { (call["target"], call["ops"][0]) for call in rest } >= {
+              ("/v1/doctors", "GET"), ("/v1/orders", "POST")
+          }, rest
+          firebase = _scan_ast_firebase_calls(ast)
+          assert any(call["kind"] == "collection" and call["target"] == "doctors"
+                     and "get" in call["ops"] for call in firebase), firebase
+          supabase = _scan_ast_supabase_calls(ast)
+          assert any(call["kind"] == "table" and call["target"] == "orders"
+                     and "select" in call["ops"] and "status" in call["filters"]
+                     for call in supabase), supabase
+          print("Dio/http/Firebase/Supabase AST extraction passed")
+          PY
+          cd ../..
       - name: Clone real Flutter project
         run: git clone --depth 1 --branch "${{ matrix.ref }}" "https://github.com/${{ matrix.repository }}.git" /tmp/flutter-project
       - name: Generate architecture artifacts

@@ -55,12 +55,42 @@ class _Collector extends RecursiveAstVisitor<void> {
   final List<Map<String, Object?>> classes = [];
   final List<Map<String, Object?>> enums = [];
   final List<String> imports = [];
+  final List<Map<String, Object?>> networkImports = [];
+  final List<Map<String, Object?>> networkClients = [];
+  final List<Map<String, Object?>> backendClients = [];
+  final List<Map<String, Object?>> variables = [];
   final List<Map<String, Object?>> navigation = [];
   final List<Map<String, Object?>> invocations = [];
   final List<Map<String, Object?>> creations = [];
   final List<Map<String, Object?>> diagnostics = [];
 
   _Collector(this.source);
+
+  String _executableContext(AstNode node) {
+    AstNode? current = node.parent;
+    while (current != null) {
+      if (current is MethodDeclaration) {
+        return 'method:${current.name.lexeme}@${current.offset}';
+      }
+      if (current is FunctionDeclaration) {
+        return 'function:${current.name.lexeme}@${current.offset}';
+      }
+      if (current is FunctionExpression) {
+        return 'closure@${current.offset}';
+      }
+      current = current.parent;
+    }
+    return '<top-level>';
+  }
+
+  String _classContext(AstNode node) {
+    AstNode? current = node.parent;
+    while (current != null) {
+      if (current is ClassDeclaration) return current.name.lexeme;
+      current = current.parent;
+    }
+    return '';
+  }
 
   int _line(int offset) {
     var line = 1;
@@ -132,8 +162,54 @@ class _Collector extends RecursiveAstVisitor<void> {
 
   @override
   void visitImportDirective(ImportDirective node) {
-    imports.add(node.uri.stringValue ?? node.uri.toSource().replaceAll("'", ''));
+    final uri = node.uri.stringValue ?? node.uri.toSource().replaceAll("'", '');
+    imports.add(uri);
+    if (uri.startsWith('package:dio/') || uri.startsWith('package:http/')) {
+      networkImports.add({'uri': uri, 'prefix': node.prefix?.name ?? ''});
+    }
     super.visitImportDirective(node);
+  }
+
+  @override
+  void visitVariableDeclarationList(VariableDeclarationList node) {
+    final declaredType = node.type?.toSource() ?? '';
+    for (final variable in node.variables) {
+      final initializer = variable.initializer?.toSource() ?? '';
+      variables.add({
+        'name': variable.name.lexeme,
+        'type': declaredType,
+        'initializer': initializer,
+        'className': _classContext(variable),
+        'context': _executableContext(variable),
+        'offset': variable.offset,
+      });
+      final isDio = declaredType == 'Dio' ||
+          RegExp(r'^(?:const\s+)?Dio\s*\(').hasMatch(initializer);
+      final isHttpClient = declaredType.endsWith('.Client') ||
+          declaredType == 'Client';
+      const backendTypes = {
+        'FirebaseFirestore', 'FirebaseAuth', 'FirebaseStorage',
+        'FirebaseDatabase', 'FirebaseFunctions', 'SupabaseClient',
+      };
+      final backendType = backendTypes.contains(declaredType) ||
+          backendTypes.any((type) => initializer.startsWith('$type(') ||
+              initializer.startsWith('$type.instance'));
+      if (backendType) {
+        backendClients.add({
+          'name': variable.name.lexeme,
+          'type': declaredType,
+          'initializer': initializer,
+        });
+      }
+      if (isDio || isHttpClient) {
+        networkClients.add({
+          'name': variable.name.lexeme,
+          'type': declaredType,
+          'initializer': initializer,
+        });
+      }
+    }
+    super.visitVariableDeclarationList(node);
   }
 
   @override
@@ -198,6 +274,7 @@ class _Collector extends RecursiveAstVisitor<void> {
       'namedConstructorTargets': namedConstructorTargets,
       'offset': node.offset,
       'line': _line(node.offset),
+      'context': _executableContext(node),
       'source': node.toSource(),
     };
     invocations.add(invocation);
@@ -238,6 +315,10 @@ Future<void> main(List<String> args) async {
         'classes': collector.classes,
         'enums': collector.enums,
         'imports': collector.imports,
+        'networkImports': collector.networkImports,
+        'networkClients': collector.networkClients,
+        'backendClients': collector.backendClients,
+        'variables': collector.variables,
         'navigation': collector.navigation,
         'invocations': collector.invocations,
         'creations': collector.creations,
