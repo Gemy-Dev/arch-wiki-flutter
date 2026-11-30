@@ -523,17 +523,17 @@ def test_layer_first_presentation_journey_uses_nested_feature_name():
 
 
 def test_domain_entity_folder_classes_are_reported_as_models(tmp_path):
-    (tmp_path / "pubspec.yaml").write_text("name: entity_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n", encoding="utf-8")
+    (tmp_path / "pubspec.yaml").write_text("name: entity_app\ndependencies:\n  flutter:\n    sdk: flutter\n", encoding="utf-8")
     entities = tmp_path / "lib" / "core" / "shared" / "domain" / "entities"; entities.mkdir(parents=True)
-    (entities / "smart_room.dart").write_text("class SmartDevice {}\\nclass SmartRoom {}\\nclass MusicInfo {}\\nclass Song {}\\n", encoding="utf-8")
+    (entities / "smart_room.dart").write_text("class SmartDevice {}\nclass SmartRoom {}\nclass MusicInfo {}\nclass Song {}\n", encoding="utf-8")
     data = flutter_scan.scan_flutter(str(tmp_path))
     assert {'SmartDevice', 'SmartRoom', 'MusicInfo', 'Song'} <= {m['name'] for m in data['models']}
 
 
 def test_value_notifier_fields_are_reported_as_providers(tmp_path):
-    (tmp_path / "pubspec.yaml").write_text("name: notifier_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n", encoding="utf-8")
+    (tmp_path / "pubspec.yaml").write_text("name: notifier_app\ndependencies:\n  flutter:\n    sdk: flutter\n", encoding="utf-8")
     lib = tmp_path / "lib"; lib.mkdir()
-    (lib / "home_screen.dart").write_text("class HomeScreen extends StatefulWidget {}\\nclass _HomeScreenState extends State<HomeScreen> { final ValueNotifier<double> pageNotifier = ValueNotifier(0); final ValueNotifier<int> roomSelectorNotifier = ValueNotifier(-1); }", encoding="utf-8")
+    (lib / "home_screen.dart").write_text("class HomeScreen extends StatefulWidget {}\nclass _HomeScreenState extends State<HomeScreen> { final ValueNotifier<double> pageNotifier = ValueNotifier(0); final ValueNotifier<int> roomSelectorNotifier = ValueNotifier(-1); }", encoding="utf-8")
     data = flutter_scan.scan_flutter(str(tmp_path))
     found = {(p['name'], p['type']) for p in data['providers']}
     assert ('pageNotifier', 'ValueNotifier') in found and ('roomSelectorNotifier', 'ValueNotifier') in found
@@ -545,9 +545,9 @@ def test_page_view_named_widget_is_not_automatically_a_screen():
 
 
 def test_repository_extends_relationship_is_preserved(tmp_path):
-    (tmp_path / "pubspec.yaml").write_text("name: relation_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n", encoding="utf-8")
+    (tmp_path / "pubspec.yaml").write_text("name: relation_app\ndependencies:\n  flutter:\n    sdk: flutter\n", encoding="utf-8")
     lib = tmp_path / "lib"; lib.mkdir()
-    (lib / "todo_repository.dart").write_text("abstract class TodoRepository {}\\nclass TodoRepositoryImpl extends TodoRepository {}\\n", encoding="utf-8")
+    (lib / "todo_repository.dart").write_text("abstract class TodoRepository {}\nclass TodoRepositoryImpl extends TodoRepository {}\n", encoding="utf-8")
     data = flutter_scan.scan_flutter(str(tmp_path))
     impl = next(r for r in data['repositories'] if r['name'] == 'TodoRepositoryImpl')
     assert impl['extends'] == 'TodoRepository' and 'TodoRepository' in impl['uses']
@@ -562,3 +562,14 @@ def test_dynamic_http_client_methods_are_detected_as_rest_calls():
 def test_page_route_builder_wrapped_destination_is_detected():
     nav = flutter_scan.scan_navigation("Navigator.push(context, PageRouteBuilder<void>(pageBuilder: (_, a, __) => FadeTransition(child: RoomDetailScreen())));")
     assert any(kind == 'class' and value == 'RoomDetailScreen' for kind, value, _ in nav)
+
+
+def test_named_route_constant_map_entry_is_extracted():
+    nc, st = flutter_scan.strip_dart(
+        "final routes = { RouteList.todoList: (context) => TodoListScreen(), };"
+    )
+    routes = flutter_scan.scan_routes(nc, st)
+    assert any(
+        route['path'] == 'RouteList.todoList' and route['target'] == 'TodoListScreen'
+        for route in routes
+    )
