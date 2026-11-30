@@ -779,20 +779,20 @@ def test_injectable_registration_and_getit_lookup_link_screen(tmp_path):
 
 def test_riverpod_provider_consumption_links_screen_to_created_symbol(tmp_path):
     (tmp_path / "pubspec.yaml").write_text(
-        "name: riverpod_consumption_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n  flutter_riverpod: ^2.0.0\\n",
+        "name: riverpod_consumption_app\ndependencies:\n  flutter:\n    sdk: flutter\n  flutter_riverpod: ^2.0.0\n",
         encoding="utf-8",
     )
     lib = tmp_path / "lib"; lib.mkdir()
     (lib / "todo_provider.dart").write_text(
-        "class TodoCubit extends Cubit<int> {}\\n"
-        "final todoCubitProvider = Provider<TodoCubit>((ref) => TodoCubit());\\n",
+        "class TodoCubit extends Cubit<int> {}\n"
+        "final todoCubitProvider = Provider<TodoCubit>((ref) => TodoCubit());\n",
         encoding="utf-8",
     )
     (lib / "todo_screen.dart").write_text(
-        "import 'todo_provider.dart';\\n"
-        "class TodoScreen extends StatelessWidget {\\n"
-        "  void build(WidgetRef ref) { ref.watch(todoCubitProvider); }\\n"
-        "}\\n",
+        "import 'todo_provider.dart';\n"
+        "class TodoScreen extends StatelessWidget {\n"
+        "  void build(WidgetRef ref) { ref.watch(todoCubitProvider); }\n"
+        "}\n",
         encoding="utf-8",
     )
     result = flutter_scan.scan_flutter(str(tmp_path))
@@ -802,20 +802,20 @@ def test_riverpod_provider_consumption_links_screen_to_created_symbol(tmp_path):
 
 def test_getx_find_links_to_get_put_registration(tmp_path):
     (tmp_path / "pubspec.yaml").write_text(
-        "name: getx_consumption_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n  get: ^4.0.0\\n",
+        "name: getx_consumption_app\ndependencies:\n  flutter:\n    sdk: flutter\n  get: ^4.0.0\n",
         encoding="utf-8",
     )
     lib = tmp_path / "lib"; lib.mkdir()
     (lib / "todo_controller.dart").write_text(
-        "class TodoController extends GetxController {}\\n"
-        "void setup() { Get.put<TodoController>(TodoController()); }\\n",
+        "class TodoController extends GetxController {}\n"
+        "void setup() { Get.put<TodoController>(TodoController()); }\n",
         encoding="utf-8",
     )
     (lib / "todo_screen.dart").write_text(
-        "import 'todo_controller.dart';\\n"
-        "class TodoScreen extends StatelessWidget {\\n"
-        "  void load() { final c = Get.find<TodoController>(); }\\n"
-        "}\\n",
+        "import 'todo_controller.dart';\n"
+        "class TodoScreen extends StatelessWidget {\n"
+        "  void load() { final c = Get.find<TodoController>(); }\n"
+        "}\n",
         encoding="utf-8",
     )
     result = flutter_scan.scan_flutter(str(tmp_path))
