@@ -105,23 +105,23 @@ def test_firestore_collection_document_chain_is_not_duplicated():
 
 def test_signals_redux_and_states_rebuilder_declarations_are_detected(tmp_path):
     (tmp_path / "pubspec.yaml").write_text(
-        "name: state_app\\n"
-        "dependencies:\\n"
-        "  flutter:\\n"
-        "    sdk: flutter\\n"
-        "  signals: ^6.0.0\\n"
-        "  flutter_redux: ^0.10.0\\n"
-        "  states_rebuilder: ^6.4.0\\n",
+        "name: state_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n"
+        "  signals: ^6.0.0\n"
+        "  flutter_redux: ^0.10.0\n"
+        "  states_rebuilder: ^6.4.0\n",
         encoding="utf-8",
     )
     lib = tmp_path / "lib"
     lib.mkdir()
     (lib / "state.dart").write_text(
-        "final count = signal(0);\\n"
-        "final doubled = computed(() => count.value * 2);\\n"
-        "final appStore = Store<AppState>(reducer, initialState: AppState());\\n"
-        "final counter = RM.inject<int>(() => 0);\\n"
-        "class AppState {}\\n",
+        "final count = signal(0);\n"
+        "final doubled = computed(() => count.value * 2);\n"
+        "final appStore = Store<AppState>(reducer, initialState: AppState());\n"
+        "final counter = RM.inject<int>(() => 0);\n"
+        "class AppState {}\n",
         encoding="utf-8",
     )
 
@@ -158,7 +158,7 @@ def test_common_flutter_state_management_classes_are_classified(tmp_path):
         "class ProfileController extends GetxController {}\n"
         "class ProfileViewModel extends BaseViewModel {}\n"
         "class _CounterStore with Store {}\n"
-        "@riverpod\\nclass AppSession extends _$AppSession {}\\n",
+        "@riverpod\nclass AppSession extends _$AppSession {}\n",
         encoding="utf-8",
     )
 
