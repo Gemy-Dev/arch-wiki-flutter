@@ -486,5 +486,7 @@ def test_flutter_html_generator_writes_all_architecture_artifacts(tmp_path):
     assert any(model['name'] == 'AppStatus' and model.get('enum') for model in data['models'])
     assert 'Models and enums' in (out / "ARCHITECTURE.md").read_text(encoding="utf-8")
     html = (out / "architecture.html").read_text(encoding="utf-8")
-    assert 'AppStatus' in html and 'idle, loading, ready' in html
+    enum_model = next(model for model in data['models'] if model['name'] == 'AppStatus')
+    assert enum_model['values'] == ['idle', 'loading', 'ready']
+    assert 'AppStatus' in html and 'm.values||[]' in html
     assert '<span class="chip">enum</span>' in html
