@@ -68,3 +68,15 @@ def test_local_package_path_must_stay_inside_project_root(tmp_path):
 
     assert flutter_scan._is_within(str(nested), str(project))
     assert not flutter_scan._is_within(str(sibling), str(project))
+
+
+def test_flutter_root_accepts_inline_flutter_sdk_dependency(tmp_path):
+    pubspec = tmp_path / "pubspec.yaml"
+    pubspec.write_text(
+        "name: inline_app\\n"
+        "dependencies:\\n"
+        "  flutter: { sdk: flutter }\\n",
+        encoding="utf-8",
+    )
+
+    assert flutter_scan.find_flutter_root(str(tmp_path)) == str(tmp_path)
