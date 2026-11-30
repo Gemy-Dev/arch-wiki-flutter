@@ -966,7 +966,7 @@ LAYER_DIRS = {'presentation', 'domain', 'data', 'application', 'infrastructure',
               'screens', 'widgets', 'bloc', 'blocs', 'cubit', 'cubits', 'providers', 'provider', 'controllers',
               'controller', 'repositories', 'repository', 'datasources', 'data_sources', 'models', 'model',
               'entities', 'services', 'service', 'usecases', 'use_cases', 'state', 'states', 'notifiers',
-              'viewmodels', 'view_models', 'logic', 'src', 'lib', 'components'}
+              'viewmodels', 'view_models', 'logic', 'usescases', 'src', 'lib', 'components'}
 NAME_SUFFIXES = r'[_.](screen|page|view|body|cubit|bloc|state|event|provider|providers|notifier|controller|' \
                 r'view_model|viewmodel|store|repository_impl|repository|repo|service|model|entity|' \
                 r'remote_data_source|local_data_source|remote_datasource|local_datasource|data_source|datasource|' \
@@ -989,6 +989,18 @@ def feature_of(rel, use_dirs):
 
     if len(parts) > 1 and parts[0] in SHARED and parts[1] in SHARED:
         return 'core'
+
+    # Hybrid layer-first layouts may coexist with feature-first folders in
+    # the same app. Resolve the explicit layer/<feature> shape before using
+    # the global feature-first heuristic.
+    if len(parts) > 2 and parts[0] in LAYER_DIRS:
+        if parts[1] in SHARED:
+            return 'core'
+        if parts[0] == 'presentation' and parts[1] in ('journey', 'module', 'modules'):
+            if parts[2] not in LAYER_DIRS and parts[2] not in SHARED:
+                return parts[2]
+        elif parts[1] not in LAYER_DIRS and parts[1] not in SHARED:
+            return parts[1]
 
     # Explicit feature-first layouts are the strongest signal.
     if use_dirs:
