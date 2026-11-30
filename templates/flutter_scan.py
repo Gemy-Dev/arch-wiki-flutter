@@ -882,10 +882,26 @@ def _jwt_role(token):
         return None
 
 
+def _is_within(path, root):
+    """Return whether path resolves inside root (including path-boundary checks)."""
+    path = os.path.realpath(path)
+    root = os.path.realpath(root)
+    try:
+        return os.path.commonpath((path, root)) == root
+    except ValueError:  # Different drives on Windows.
+        return False
+
+
 def find_flutter_root(start):
-    for cand in ('', 'app', 'mobile', 'client', 'flutter', 'frontend', 'apps/mobile', 'apps/app'):
+    """Find a Flutter app by its actual SDK dependency, not a text substring."""
+    candidates = ('', 'app', 'mobile', 'client', 'flutter', 'frontend', 'apps/mobile', 'apps/app',
+                  'packages/app', 'packages/mobile')
+    for cand in candidates:
         p = os.path.join(start, cand, 'pubspec.yaml') if cand else os.path.join(start, 'pubspec.yaml')
-        if os.path.isfile(p) and 'flutter' in _read(p):
+        if not os.path.isfile(p):
+            continue
+        pub = parse_pubspec(p)
+        if pub['dependencies'].get('flutter') == 'sdk':
             return os.path.dirname(p)
     return None
 
@@ -903,7 +919,7 @@ def scan_flutter(root, project_root=None):
             pr = os.path.normpath(os.path.join(base, rp))
             if name in local_pkgs or not os.path.isfile(os.path.join(pr, 'pubspec.yaml')):
                 continue
-            if not os.path.abspath(pr).startswith(os.path.abspath(project_root)):
+            if not _is_within(pr, project_root):
                 continue
             local_pkgs[name] = pr
             sub_pub = parse_pubspec(os.path.join(pr, 'pubspec.yaml'))
