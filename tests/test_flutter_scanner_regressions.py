@@ -851,21 +851,21 @@ def test_markdown_report_includes_di_bindings_and_screen_links():
 
 def test_multi_bloc_provider_links_all_registered_dependencies_to_child_screen(tmp_path):
     (tmp_path / "pubspec.yaml").write_text(
-        "name: multi_provider_app\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n  flutter_bloc: ^8.0.0\\n",
+        "name: multi_provider_app\ndependencies:\n  flutter:\n    sdk: flutter\n  flutter_bloc: ^8.0.0\n",
         encoding="utf-8",
     )
     lib = tmp_path / "lib"; lib.mkdir()
     (lib / "dashboard_screen.dart").write_text(
-        "class TodoCubit extends Cubit<int> {}\\n"
-        "class ProfileCubit extends Cubit<int> {}\\n"
-        "class DashboardScreen extends StatelessWidget {}\\n"
-        "Widget buildDashboard() => MultiBlocProvider(\\n"
-        "  providers: [\\n"
-        "    BlocProvider(create: (_) => TodoCubit()),\\n"
-        "    BlocProvider(create: (_) => ProfileCubit()),\\n"
-        "  ],\\n"
-        "  child: DashboardScreen(),\\n"
-        ");\\n",
+        "class TodoCubit extends Cubit<int> {}\n"
+        "class ProfileCubit extends Cubit<int> {}\n"
+        "class DashboardScreen extends StatelessWidget {}\n"
+        "Widget buildDashboard() => MultiBlocProvider(\n"
+        "  providers: [\n"
+        "    BlocProvider(create: (_) => TodoCubit()),\n"
+        "    BlocProvider(create: (_) => ProfileCubit()),\n"
+        "  ],\n"
+        "  child: DashboardScreen(),\n"
+        ");\n",
         encoding="utf-8",
     )
     result = flutter_scan.scan_flutter(str(tmp_path))
