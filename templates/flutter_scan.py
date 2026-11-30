@@ -788,13 +788,22 @@ def scan_firebase_project(root):
     fb = {'present': False, 'projectId': None, 'services': [], 'firestoreRules': [], 'storageRules': [],
           'rulesFiles': [], 'indexes': 0, 'cloudFunctions': []}
     fj = os.path.join(root, 'firebase.json')
+    conf = {}
     if os.path.isfile(fj):
         fb['present'] = True
         try:
             conf = json.loads(_read(fj))
             fb['services'] = sorted(k for k in conf.keys() if k not in ('flutter', 'emulators'))
         except ValueError:
-            pass
+            conf = {}
+
+    def config_entries(service):
+        value = conf.get(service, [])
+        return value if isinstance(value, list) else [value]
+
+    def configured_paths(service, field):
+        return [entry[field] for entry in config_entries(service)
+                if isinstance(entry, dict) and isinstance(entry.get(field), str) and entry[field]]
     rc = _read(os.path.join(root, '.firebaserc'))
     m = re.search(r'"default"\s*:\s*"([^"]+)"', rc)
     if m:
@@ -805,21 +814,34 @@ def scan_firebase_project(root):
         m = re.search(r"projectId:\s*'([^']+)'", opts)
         if m and not fb['projectId']:
             fb['projectId'] = m.group(1)
-    for name, key in (('firestore.rules', 'firestoreRules'), ('storage.rules', 'storageRules')):
-        for cand in (name, os.path.join('firebase', name)):
-            p = os.path.join(root, cand)
-            if os.path.isfile(p):
-                fb[key] = parse_rules(_read(p), key)
-                fb['rulesFiles'].append(cand.replace('\\', '/'))
-                break
-    idx = os.path.join(root, 'firestore.indexes.json')
-    if os.path.isfile(idx):
-        try:
-            fb['indexes'] = len(json.loads(_read(idx)).get('indexes', []))
-        except ValueError:
-            pass
-    fdir = os.path.join(root, 'functions')
-    if os.path.isdir(fdir):
+    for name, key, service in (('firestore.rules', 'firestoreRules', 'firestore'),
+                              ('storage.rules', 'storageRules', 'storage')):
+        candidates = configured_paths(service, 'rules') + [name, os.path.join('firebase', name)]
+        seen = set()
+        for cand in candidates:
+            normalized = os.path.normpath(cand)
+            p = os.path.realpath(os.path.join(root, normalized))
+            if normalized in seen or not _is_within(p, root) or not os.path.isfile(p):
+                continue
+            seen.add(normalized)
+            fb[key].extend(parse_rules(_read(p), key))
+            fb['rulesFiles'].append(normalized.replace('\\', '/'))
+
+    index_candidates = configured_paths('firestore', 'indexes') + ['firestore.indexes.json']
+    for cand in index_candidates:
+        p = os.path.realpath(os.path.join(root, os.path.normpath(cand)))
+        if _is_within(p, root) and os.path.isfile(p):
+            try:
+                fb['indexes'] = len(json.loads(_read(p)).get('indexes', []))
+            except ValueError:
+                pass
+            break
+
+    function_sources = configured_paths('functions', 'source') or ['functions']
+    for source in dict.fromkeys(function_sources):
+        fdir = os.path.realpath(os.path.join(root, source))
+        if not _is_within(fdir, root) or not os.path.isdir(fdir):
+            continue
         for r, ds, fs in os.walk(fdir):
             ds[:] = [d for d in ds if d not in ('node_modules', 'lib', 'build', 'venv', '__pycache__')]
             for f in fs:
