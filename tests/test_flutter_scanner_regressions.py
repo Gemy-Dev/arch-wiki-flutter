@@ -573,3 +573,60 @@ def test_named_route_constant_map_entry_is_extracted():
         route['path'] == 'RouteList.todoList' and route['target'] == 'TodoListScreen'
         for route in routes
     )
+
+
+
+def test_cross_file_relationships_resolve_only_through_imported_symbols(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: import_resolution_app\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    todo = tmp_path / "lib" / "features" / "todo"
+    presentation = todo / "presentation"
+    data = todo / "data"
+    other_data = tmp_path / "lib" / "features" / "users" / "data"
+    presentation.mkdir(parents=True)
+    data.mkdir(parents=True)
+    other_data.mkdir(parents=True)
+
+    (data / "todo_repository.dart").write_text(
+        "abstract class TodoRepository {}\n", encoding="utf-8"
+    )
+    # A duplicate symbol in another feature must not be selected merely
+    # because it appears first in the project-wide file walk.
+    (other_data / "todo_repository.dart").write_text(
+        "abstract class TodoRepository {}\n", encoding="utf-8"
+    )
+    (presentation / "todo_screen.dart").write_text(
+        "import '../data/todo_repository.dart';\n"
+        "class TodoScreen extends StatelessWidget {\n"
+        "  final TodoRepository repository;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    result = flutter_scan.scan_flutter(str(tmp_path))
+    screen = next(item for item in result["screens"] if item["name"] == "TodoScreen")
+    assert "TodoRepository" in screen["uses"]
+
+
+def test_cross_file_relationships_do_not_guess_when_imports_are_ambiguous(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: ambiguous_import_app\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "first.dart").write_text("class SharedRepository {}\n", encoding="utf-8")
+    (lib / "second.dart").write_text("class SharedRepository {}\n", encoding="utf-8")
+    (lib / "home_screen.dart").write_text(
+        "import 'first.dart';\nimport 'second.dart';\n"
+        "class HomeScreen extends StatelessWidget {\n"
+        "  final SharedRepository repository;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    result = flutter_scan.scan_flutter(str(tmp_path))
+    screen = next(item for item in result["screens"] if item["name"] == "HomeScreen")
+    assert "SharedRepository" not in screen["uses"]
