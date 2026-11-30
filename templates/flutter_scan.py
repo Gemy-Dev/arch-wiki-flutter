@@ -1913,7 +1913,10 @@ def scan_flutter(root, project_root=None):
         'generatedAt': datetime.date.today().isoformat(), 'dartSdk': pub['sdk'], 'flutterSdk': pub['flutterSdk'],
         'appRoot': os.path.relpath(root, project_root).replace('\\', '/') if root != project_root else '.',
         'architectureStyle': 'feature-first' if use_dirs else 'layer-first',
+        'dartParser': dart_parser,
     }
+    if dart_parser_warning:
+        meta['dartParserWarning'] = dart_parser_warning
     stats = {'dartFiles': len(file_infos), 'loc': sum(f['loc'] for f in file_infos), 'screens': len(screens),
              'stateHolders': len(states), 'providers': len(providers_out), 'repositories': len(repos),
              'models': len(models), 'widgets': widgets, 'routes': len(routes), 'backendCalls': len(calls_out),
