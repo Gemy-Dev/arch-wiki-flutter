@@ -14,7 +14,6 @@ class _ConstructorCollector extends RecursiveAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    _recordCreation(node.constructorName.type.toSource(), node.argumentList, node);
     constructors.add({
       'name': node.constructorName.type.toSource(),
       'offset': node.offset,
