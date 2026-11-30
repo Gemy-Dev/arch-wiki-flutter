@@ -291,18 +291,18 @@ def test_navigation_edges_are_attributed_to_the_screen_class(tmp_path):
     lib = tmp_path / "lib"
     lib.mkdir()
     (lib / "main.dart").write_text(
-        "final routes = {\\n"
-        "  '/details': (context) => const DetailsScreen(),\\n"
-        "  '/settings': (context) => const SettingsScreen(),\\n"
-        "};\\n"
-        "class HomeScreen extends StatelessWidget {\\n"
-        "  void open(BuildContext context) { Navigator.of(context).pushNamed('/details'); }\\n"
-        "}\\n"
-        "class DetailsScreen extends StatelessWidget {}\\n"
-        "class ProfileScreen extends StatelessWidget {\\n"
-        "  void open() { Get.toNamed('/settings'); }\\n"
-        "}\\n"
-        "class SettingsScreen extends StatelessWidget {}\\n",
+        "final routes = {\n"
+        "  '/details': (context) => const DetailsScreen(),\n"
+        "  '/settings': (context) => const SettingsScreen(),\n"
+        "};\n"
+        "class HomeScreen extends StatelessWidget {\n"
+        "  void open(BuildContext context) { Navigator.of(context).pushNamed('/details'); }\n"
+        "}\n"
+        "class DetailsScreen extends StatelessWidget {}\n"
+        "class ProfileScreen extends StatelessWidget {\n"
+        "  void open() { Get.toNamed('/settings'); }\n"
+        "}\n"
+        "class SettingsScreen extends StatelessWidget {}\n",
         encoding="utf-8",
     )
 
