@@ -478,6 +478,179 @@ def _scan_ast_rest_calls(ast, imports):
     return calls
 
 
+
+def _ast_string_argument(arguments, index=0):
+    if len(arguments) <= index:
+        return None
+    value = arguments[index].strip()
+    if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
+        return value[1:-1]
+    return None
+
+
+def _ast_chain_operations(invocations, root_source, allowed):
+    operations = []
+    filters = []
+    for item in invocations:
+        target = (item.get('target') or '').strip()
+        if target == root_source or target.startswith(root_source + '.'):
+            method = item.get('method')
+            if method in allowed and method not in operations:
+                operations.append(method)
+            if method in {'eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike',
+                          'in_', 'inFilter', 'contains', 'match'}:
+                field = _ast_string_argument(item.get('arguments') or [])
+                if field:
+                    filters.append(field)
+    return operations, sorted(set(filters))
+
+
+def _scan_ast_firebase_calls(ast):
+    calls = []
+    imports = set(ast.get('imports') or [])
+    firestore_enabled = any(uri.startswith('package:cloud_firestore/')
+                            for uri in imports)
+    auth_enabled = any(uri.startswith('package:firebase_auth/') for uri in imports)
+    storage_enabled = any(uri.startswith('package:firebase_storage/') for uri in imports)
+    database_enabled = any(uri.startswith('package:firebase_database/') for uri in imports)
+    functions_enabled = any(uri.startswith('package:cloud_functions/') for uri in imports)
+    clients = ast.get('backendClients') or []
+    firestore_clients = {c.get('name') for c in clients if c.get('type') == 'FirebaseFirestore'}
+    auth_clients = {c.get('name') for c in clients if c.get('type') == 'FirebaseAuth'}
+    storage_clients = {c.get('name') for c in clients if c.get('type') == 'FirebaseStorage'}
+    database_clients = {c.get('name') for c in clients if c.get('type') == 'FirebaseDatabase'}
+    function_clients = {c.get('name') for c in clients if c.get('type') == 'FirebaseFunctions'}
+    invocations = ast.get('invocations') or []
+
+    for item in invocations:
+        method = item.get('method')
+        target = (item.get('target') or '').strip()
+        args = item.get('arguments') or []
+        source = item.get('source') or ''
+        pos = item.get('offset', 0)
+        literal = _ast_string_argument(args)
+
+        if firestore_enabled and method == 'collection' and (
+            target in firestore_clients or target.startswith('FirebaseFirestore.instance')
+        ) and literal:
+            parent = re.findall(r"""\\.collection\\(\\s*(['"])(.*?)\\1\\s*\\)""", target)
+            path_parts = [part[1] for part in parent] + [literal]
+            path = '/{id}/'.join(path_parts)
+            ops, _ = _ast_chain_operations(
+                invocations, source,
+                {'get', 'set', 'add', 'update', 'delete', 'snapshots'},
+            )
+            calls.append({'kind': 'collection', 'target': path,
+                          'ops': ops or ['ref'], 'pos': pos, 'group': False})
+
+        if firestore_enabled and method == 'doc' and (
+            target in firestore_clients or target.startswith('FirebaseFirestore.instance')
+        ) and literal:
+            segments = [part for part in literal.strip('/').split('/') if part]
+            if segments and len(segments) % 2 == 0:
+                normalized = list(segments)
+                normalized[1::2] = ['{id}'] * len(normalized[1::2])
+                calls.append({
+                    'kind': 'collection', 'target': '/'.join(normalized[:-1]),
+                    'ops': _ast_chain_operations(invocations, source,
+                        {'get', 'set', 'update', 'delete', 'snapshots'})[0] or ['ref'],
+                    'pos': pos, 'document': '/'.join(normalized), 'group': False,
+                })
+
+        if auth_enabled and method in {
+            'signInWithEmailAndPassword', 'createUserWithEmailAndPassword',
+            'signInWithCredential', 'signInWithPhoneNumber', 'verifyPhoneNumber',
+            'signInAnonymously', 'sendPasswordResetEmail', 'signInWithProvider',
+            'signInWithPopup', 'authStateChanges', 'signOut',
+        } and (target in auth_clients or target.startswith('FirebaseAuth.instance')):
+            calls.append({'kind': 'auth', 'target': method, 'ops': [], 'pos': pos})
+
+        if storage_enabled and method == 'ref' and (
+            target in storage_clients or target.startswith('FirebaseStorage.instance')
+        ):
+            path = literal or '/'
+            ops, _ = _ast_chain_operations(
+                invocations, source,
+                {'putFile', 'putData', 'putString', 'getDownloadURL', 'getMetadata',
+                 'delete', 'listAll', 'list', 'writeToFile'},
+            )
+            calls.append({'kind': 'storage', 'target': path, 'ops': ops, 'pos': pos})
+
+        if database_enabled and method == 'ref' and (
+            target in database_clients or target.startswith('FirebaseDatabase.instance')
+        ):
+            path = literal or '/'
+            ops, _ = _ast_chain_operations(
+                invocations, source,
+                {'set', 'update', 'remove', 'get', 'once', 'onValue', 'onChildAdded',
+                 'onChildChanged', 'onChildRemoved', 'onChildMoved', 'onDisconnect'},
+            )
+            calls.append({'kind': 'rtdb', 'target': path, 'ops': ops, 'pos': pos})
+
+        if functions_enabled and method in {'httpsCallable', 'httpsCallableFromUrl'} and (
+            target in function_clients or target.startswith('FirebaseFunctions.instance')
+        ) and literal:
+            calls.append({'kind': 'cloudFunction', 'target': literal, 'ops': [], 'pos': pos})
+
+    return calls
+
+
+def _scan_ast_supabase_calls(ast):
+    calls = []
+    imports = set(ast.get('imports') or [])
+    if not any(uri.startswith(('package:supabase_flutter/', 'package:supabase/'))
+               for uri in imports):
+        return calls
+    clients = ast.get('backendClients') or []
+    client_names = {c.get('name') for c in clients if c.get('type') == 'SupabaseClient'}
+    invocations = ast.get('invocations') or []
+    for item in invocations:
+        method = item.get('method')
+        target = (item.get('target') or '').strip()
+        args = item.get('arguments') or []
+        source = item.get('source') or ''
+        pos = item.get('offset', 0)
+        literal = _ast_string_argument(args)
+
+        if method == 'from' and literal and (
+            target in client_names or target.startswith('Supabase.instance.client')
+        ):
+            ops, filters = _ast_chain_operations(
+                invocations, source, {'select', 'insert', 'update', 'upsert', 'delete'},
+            )
+            calls.append({'kind': 'table', 'target': literal, 'ops': ops or ['select'],
+                          'pos': pos, 'filters': filters, 'dynamic': False})
+
+        if method == 'from' and literal and '.storage' in target:
+            ops, _ = _ast_chain_operations(
+                invocations, source,
+                {'upload', 'uploadBinary', 'download', 'remove', 'getPublicUrl',
+                 'createSignedUrl', 'list', 'update', 'move'},
+            )
+            calls.append({'kind': 'storage', 'target': literal, 'ops': ops, 'pos': pos})
+
+        if method == 'rpc' and (
+            target in client_names or target.startswith('Supabase.instance.client')
+        ) and literal:
+            calls.append({'kind': 'rpc', 'target': literal, 'ops': [], 'pos': pos})
+
+        if method == 'invoke' and '.functions' in target and literal:
+            calls.append({'kind': 'edgeFunction', 'target': literal, 'ops': [], 'pos': pos})
+
+        if method == 'channel' and (
+            target in client_names or target.startswith('Supabase.instance.client')
+        ) and literal:
+            calls.append({'kind': 'realtime', 'target': literal, 'ops': [], 'pos': pos})
+
+        if method in {'signInWithPassword', 'signUp', 'signInWithOtp', 'signInWithOAuth',
+                      'signOut', 'verifyOTP', 'resetPasswordForEmail', 'updateUser',
+                      'signInWithIdToken', 'signInAnonymously', 'refreshSession',
+                      'onAuthStateChange'} and '.auth' in target:
+            calls.append({'kind': 'auth', 'target': method, 'ops': [], 'pos': pos})
+
+    return calls
+
+
 def scan_calls(nc, st, has):
     calls = []
 
@@ -1390,14 +1563,20 @@ def scan_flutter(root, project_root=None):
 
         calls = scan_calls(nc, st, has)
         if ast_ok:
-            # REST method recognition comes from Dart AST; retain the legacy
-            # scanner only for non-REST backend formats and SDK-less fallback.
+            # Use AST facts for REST and Firebase/Supabase API recognition;
+            # retain legacy parsing only for SDK-less fallback and other formats.
             calls = [
                 call for call in calls
-                if call.get('kind') != 'rest'
-                or nc[call.get('pos', 0):call.get('pos', 0) + 1] == '@'
+                if (call.get('kind') != 'rest'
+                    or nc[call.get('pos', 0):call.get('pos', 0) + 1] == '@')
+                and call.get('kind') not in {
+                    'table', 'rpc', 'edgeFunction', 'realtime', 'collection',
+                    'cloudFunction', 'rtdb', 'messaging', 'auth', 'storage',
+                }
             ]
             calls.extend(_scan_ast_rest_calls(ast, ast.get('imports') or []))
+            calls.extend(_scan_ast_firebase_calls(ast))
+            calls.extend(_scan_ast_supabase_calls(ast))
         info = {'path': rel, 'src': src, 'nc': nc, 'st': st, 'classes': classes, 'providers': providers,
                 'calls': calls, 'enums': enums, 'feature': pkg or feature_of(rel, use_dirs), 'package': pkg, 'routes': scan_routes(nc, st),
                 'nav': (ast.get('navigation', []) if ast_ok else scan_navigation(nc)), 'loc': src.count('\n') + 1,

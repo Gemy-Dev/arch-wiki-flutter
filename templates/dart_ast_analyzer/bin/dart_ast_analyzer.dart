@@ -57,6 +57,7 @@ class _Collector extends RecursiveAstVisitor<void> {
   final List<String> imports = [];
   final List<Map<String, Object?>> networkImports = [];
   final List<Map<String, Object?>> networkClients = [];
+  final List<Map<String, Object?>> backendClients = [];
   final List<Map<String, Object?>> navigation = [];
   final List<Map<String, Object?>> invocations = [];
   final List<Map<String, Object?>> creations = [];
@@ -151,6 +152,20 @@ class _Collector extends RecursiveAstVisitor<void> {
           RegExp(r'^(?:const\s+)?Dio\s*\(').hasMatch(initializer);
       final isHttpClient = declaredType.endsWith('.Client') ||
           declaredType == 'Client';
+      const backendTypes = {
+        'FirebaseFirestore', 'FirebaseAuth', 'FirebaseStorage',
+        'FirebaseDatabase', 'FirebaseFunctions', 'SupabaseClient',
+      };
+      final backendType = backendTypes.contains(declaredType) ||
+          backendTypes.any((type) => initializer.startsWith('$type(') ||
+              initializer.startsWith('$type.instance'));
+      if (backendType) {
+        backendClients.add({
+          'name': variable.name.lexeme,
+          'type': declaredType,
+          'initializer': initializer,
+        });
+      }
       if (isDio || isHttpClient) {
         networkClients.add({
           'name': variable.name.lexeme,
@@ -266,6 +281,7 @@ Future<void> main(List<String> args) async {
         'imports': collector.imports,
         'networkImports': collector.networkImports,
         'networkClients': collector.networkClients,
+        'backendClients': collector.backendClients,
         'navigation': collector.navigation,
         'invocations': collector.invocations,
         'creations': collector.creations,

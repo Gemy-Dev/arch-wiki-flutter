@@ -1022,3 +1022,45 @@ def test_ast_rest_calls_extract_uri_https_endpoint_and_this_receiver():
     calls = flutter_scan._scan_ast_rest_calls(ast, [])
     assert calls[0]["target"] == "https://api.example.com/v1/doctors"
     assert calls[0]["ops"] == ["GET"]
+
+
+
+def test_ast_firebase_firestore_calls_extract_collection_and_query_operations():
+    ast = {
+        "imports": ["package:cloud_firestore/cloud_firestore.dart"],
+        "backendClients": [{"name": "_db", "type": "FirebaseFirestore"}],
+        "invocations": [
+            {"method": "collection", "target": "_db", "arguments": ["'doctors'"],
+             "source": "_db.collection('doctors')", "offset": 10},
+            {"method": "where", "target": "_db.collection('doctors')",
+             "arguments": ["'active'", "isEqualTo: true"],
+             "source": "_db.collection('doctors').where('active', isEqualTo: true)", "offset": 40},
+            {"method": "get", "target": "_db.collection('doctors').where('active', isEqualTo: true)",
+             "arguments": [], "source": "_db.collection('doctors').where('active', isEqualTo: true).get()", "offset": 90},
+        ],
+    }
+    calls = flutter_scan._scan_ast_firebase_calls(ast)
+    assert calls == [{
+        "kind": "collection", "target": "doctors", "ops": ["get"],
+        "pos": 10, "group": False,
+    }]
+
+
+def test_ast_supabase_calls_extract_table_operations_and_filters():
+    ast = {
+        "imports": ["package:supabase_flutter/supabase_flutter.dart"],
+        "backendClients": [{"name": "_client", "type": "SupabaseClient"}],
+        "invocations": [
+            {"method": "from", "target": "_client", "arguments": ["'orders'"],
+             "source": "_client.from('orders')", "offset": 5},
+            {"method": "select", "target": "_client.from('orders')",
+             "arguments": ["'*'"], "source": "_client.from('orders').select('*')", "offset": 30},
+            {"method": "eq", "target": "_client.from('orders').select('*')",
+             "arguments": ["'user_id'", "userId"], "source": "_client.from('orders').select('*').eq('user_id', userId)", "offset": 60},
+        ],
+    }
+    calls = flutter_scan._scan_ast_supabase_calls(ast)
+    assert calls == [{
+        "kind": "table", "target": "orders", "ops": ["select"],
+        "pos": 5, "filters": ["user_id"], "dynamic": False,
+    }]
