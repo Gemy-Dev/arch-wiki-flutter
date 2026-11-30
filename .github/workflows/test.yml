@@ -65,17 +65,6 @@ jobs:
           cd ../..
       - name: Clone real Flutter project
         run: git clone --depth 1 --branch "${{ matrix.ref }}" "https://github.com/${{ matrix.repository }}.git" /tmp/flutter-project
-      - name: Inspect parsed AST navigation
-        if: matrix.name == 'Smart-Home-Animated-App-using-Flutter'
-        run: |
-          cd templates/dart_ast_analyzer
-          dart run bin/dart_ast_analyzer.dart /tmp/flutter-project/lib/features/home/presentation/widgets/smart_room_page_view.dart > /tmp/flutter-ast.json
-          cd ../..
-          python - <<'PY'
-          import json
-          parsed = next(iter(json.load(open("/tmp/flutter-ast.json")).values()))
-          print(json.dumps(parsed.get("navigation", []), indent=2))
-          PY
       - name: Generate architecture artifacts
         run: |
           python templates/flutter_html.py /tmp/flutter-project
@@ -89,7 +78,6 @@ jobs:
           assert data["meta"]["mode"] == "flutter"
           assert data["stats"]["dartFiles"] > 0
           assert data["meta"].get("dartParser") == "dart-analyzer-ast", data["meta"].get("dartParserWarning")
-          if data["meta"]["displayName"] == "Smart Home Animation":
           if data["meta"]["displayName"] == "Smart Home Animation":
               screens = {screen["name"]: screen for screen in data["screens"]}
               assert "HomeScreen" in screens and "RoomDetailScreen" in screens
