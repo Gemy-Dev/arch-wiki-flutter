@@ -395,6 +395,10 @@ def test_route_constants_are_resolved_across_dart_files(tmp_path):
         encoding="utf-8",
     )
 
+    nav_nc, nav_st = flutter_scan.strip_dart('context.go(AppRoutes.home);')
+    assert any(kind == 'constant' and value == 'AppRoutes.home'
+               for kind, value, _ in flutter_scan.scan_navigation(nav_nc))
+
     data = flutter_scan.scan_flutter(str(tmp_path))
     route = next(r for r in data['routes'] if r['target'] == 'HomeScreen')
     dashboard = next(s for s in data['screens'] if s['name'] == 'DashboardScreen')
