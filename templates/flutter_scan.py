@@ -1341,8 +1341,60 @@ def scan_flutter(root, project_root=None):
                     dependencies.update(refs(part, class_name, fi))
         return sorted(dependencies)
 
+
+    def scan_di_bindings(fi):
+        """Extract explicit DI/provider bindings without guessing widget ancestry."""
+        source, struct = fi['nc'], fi['st']
+        found = []
+        provider_names = (
+            'BlocProvider', 'RepositoryProvider', 'Provider', 'ChangeNotifierProvider',
+            'ListenableProvider', 'ValueListenableProvider', 'FutureProvider',
+            'StreamProvider'
+        )
+        provider_re = re.compile(r'\b(' + '|'.join(provider_names) + r')\s*(?:<([^>]+)>)?\s*\(')
+        for match in provider_re.finditer(struct):
+            close = match_brace(struct, match.end() - 1, '(', ')')
+            body = source[match.start():close + 1]
+            created = re.search(r'=>\s*(?:\w+\.)?([A-Z]\w*)\s*\(', body)
+            if not created:
+                created = re.search(r'\bcreate\s*:\s*(?:\([^)]*\)|\w+)\s*=>\s*([A-Z]\w*)\s*\(', body)
+            implementation = created.group(1) if created else None
+            wrapped = sorted(set(re.findall(r'\bchild\s*:\s*([A-Z]\w*Screen)\s*\(', body)))
+            if not implementation and not match.group(2):
+                continue
+            found.append({
+                'framework': 'flutter_bloc' if match.group(1) in ('BlocProvider', 'RepositoryProvider') else 'provider',
+                'registration': match.group(1), 'type': (match.group(2) or '').strip(),
+                'implementation': implementation, 'wrappedScreens': wrapped,
+                'file': fi['path'], 'line': fi['src'].count('\n', 0, match.start()) + 1,
+                'feature': fi['feature']
+            })
+        # GetIt service-locator registrations. Keep registration and concrete
+        # implementation separate; generic type is not assumed to be concrete.
+        getit_re = re.compile(
+            r'\b(?:GetIt\.I|GetIt\.instance|\w+|getIt)\s*\.\s*'
+            r'(registerSingleton|registerLazySingleton|registerFactory|registerFactoryAsync|registerSingletonAsync)'
+            r'\s*(?:<([^>]+)>)?\s*\('
+        )
+        for match in getit_re.finditer(struct):
+            close = match_brace(struct, match.end() - 1, '(', ')')
+            body = source[match.start():close + 1]
+            created = re.search(r'=>\s*(?:\w+\.)?([A-Z]\w*)\s*\(', body)
+            if not created:
+                created = re.search(r'\b([A-Z]\w*)\s*\(', body)
+            found.append({
+                'framework': 'get_it', 'registration': match.group(1),
+                'type': (match.group(2) or '').strip(),
+                'implementation': created.group(1) if created else None,
+                'wrappedScreens': [], 'file': fi['path'],
+                'line': fi['src'].count('\n', 0, match.start()) + 1,
+                'feature': fi['feature']
+            })
+        return found
+
     screens, states, repos, usecases, models, providers_out, widgets = [], [], [], [], [], [], 0
     routes, calls_out, nav_edges = [], [], []
+    dependency_bindings = [binding for fi in file_infos for binding in scan_di_bindings(fi)]
     for fi in file_infos:
         cls_spans = []
         for enum in fi.get('enums', []):
@@ -1364,11 +1416,17 @@ def scan_flutter(root, project_root=None):
                         c2['owner'] = c['name']
                 class_relations = refs(' '.join((c.get('extends', ''), c.get('with', ''), c.get('implements', ''))), c['name'], fi)
                 constructor_dependencies = constructor_refs(c, fi)
+                di_dependencies = sorted(set(
+                    name for binding in dependency_bindings
+                    if c['name'] in binding.get('wrappedScreens', [])
+                    for name in refs(binding.get('implementation') or '', c['name'], fi)
+                ))
                 entry.update({'widgetType': c['sub'], 'extends': c.get('extends', ''), 'with': c.get('with', ''),
                               'implements': c.get('implements', ''),
                               'constructorDependencies': constructor_dependencies,
+                              'diDependencies': di_dependencies,
                               'uses': sorted(set(refs(body + state_body, c['name'], fi) +
-                                                  class_relations + constructor_dependencies)),
+                                                  class_relations + constructor_dependencies + di_dependencies)),
                               'annotations': c['annotations']})
                 screens.append(entry)
             elif c['kind'] == 'widget':
@@ -1691,6 +1749,7 @@ def scan_flutter(root, project_root=None):
             'packages': {'dependencies': deps, 'devDependencies': dev},
             'features': features, 'screens': sorted(screens, key=lambda s: (s['feature'], s['name'])),
             'stateHolders': sorted(states, key=lambda s: (s['feature'], s['name'])),
-            'providers': providers_out, 'repositories': repos, 'usecases': usecases, 'models': models,
+            'providers': providers_out, 'dependencyBindings': dependency_bindings,
+            'repositories': repos, 'usecases': usecases, 'models': models,
             'routes': routes, 'navigation': [e for e in nav_edges if e.get('toScreen')],
             'backendCalls': calls_out, 'backend': backend, 'findings': findings}

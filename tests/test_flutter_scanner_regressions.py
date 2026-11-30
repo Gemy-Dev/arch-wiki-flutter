@@ -698,3 +698,50 @@ def test_screen_constructor_does_not_link_unimported_duplicate_dependencies(tmp_
     screen = next(item for item in result["screens"] if item["name"] == "TodoScreen")
     assert screen["constructorDependencies"] == []
     assert "TodoRepository" not in screen["uses"]
+
+
+def test_bloc_provider_binding_links_wrapped_screen_to_created_cubit(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: provider_binding_app\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"; lib.mkdir()
+    (lib / "todo_screen.dart").write_text(
+        "class TodoCubit extends Cubit<int> {}\n"
+        "class TodoScreen extends StatelessWidget {}\n"
+        "Widget buildTodo() => BlocProvider<TodoCubit>(\n"
+        "  create: (_) => TodoCubit(),\n"
+        "  child: TodoScreen(),\n"
+        ");\n",
+        encoding="utf-8",
+    )
+    result = flutter_scan.scan_flutter(str(tmp_path))
+    screen = next(item for item in result["screens"] if item["name"] == "TodoScreen")
+    assert "TodoCubit" in screen["diDependencies"]
+    assert "TodoCubit" in screen["uses"]
+    assert any(binding["registration"] == "BlocProvider"
+               and binding["implementation"] == "TodoCubit"
+               for binding in result["dependencyBindings"])
+
+
+def test_get_it_registration_is_exposed_as_dependency_binding(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: getit_binding_app\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"; lib.mkdir()
+    (lib / "service_locator.dart").write_text(
+        "class TodoRepositoryImpl {}\n"
+        "final getIt = GetIt.instance;\n"
+        "void setup() { getIt.registerLazySingleton<TodoRepository>(\n"
+        "  () => TodoRepositoryImpl(),\n"
+        "); }\n",
+        encoding="utf-8",
+    )
+    result = flutter_scan.scan_flutter(str(tmp_path))
+    bindings = result["dependencyBindings"]
+    assert any(binding["framework"] == "get_it"
+               and binding["registration"] == "registerLazySingleton"
+               and binding["type"] == "TodoRepository"
+               and binding["implementation"] == "TodoRepositoryImpl"
+               for binding in bindings)
