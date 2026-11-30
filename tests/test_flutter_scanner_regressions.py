@@ -1144,6 +1144,8 @@ def test_data_flow_links_screen_state_repository_remote_source_and_backend_metho
     assert ('OrdersScreen', 'OrdersCubit') in pairs
     assert ('OrdersCubit', 'OrdersRepositoryImpl') in pairs or ('OrdersCubit', 'OrdersRepository') in pairs
     assert ('OrdersRepositoryImpl', 'OrdersRemoteDataSource') in pairs
+    assert ('OrdersRepository', 'OrdersRepositoryImpl') in pairs
+    assert ('OrdersRepositoryImpl', 'OrdersRepository') not in pairs
     call = next(call for call in result['backendCalls'] if call['target'] == '/orders')
     assert call['owner'] == 'OrdersRemoteDataSource'
     assert call['method'] == 'loadOrders'

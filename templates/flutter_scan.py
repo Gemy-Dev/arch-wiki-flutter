@@ -2283,7 +2283,10 @@ def scan_flutter(root, project_root=None):
                    'provider': {'state', 'usecase', 'repository'},
                    'usecase': {'repository', 'provider'},
                    'repository': {'repository'}}.get(source_layer, set())
+        implemented_interfaces = set(re.split(r'[, ]+', item.get('implements') or ''))
         for target_name in item.get('uses', []):
+            if source_layer == 'repository' and target_name in implemented_interfaces:
+                continue
             target_node = flow_nodes.get(target_name)
             if target_node and target_node['layer'] in allowed:
                 add_flow_edge(source_name, target_name, 'depends on',
