@@ -16,10 +16,11 @@ class _ConstructorCollector extends RecursiveAstVisitor<void> {
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
     constructors.add({
       'name': node.constructorName.type.toSource(),
-            'offset': node.offset,
+      'offset': node.offset,
     });
     super.visitInstanceCreationExpression(node);
   }
+
   @override
   void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
     // With parse-only analysis, Dart may represent an unprefixed generic
@@ -31,7 +32,6 @@ class _ConstructorCollector extends RecursiveAstVisitor<void> {
     });
     super.visitFunctionExpressionInvocation(node);
   }
-
 }
 
 class _Collector extends RecursiveAstVisitor<void> {
