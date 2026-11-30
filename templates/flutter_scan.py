@@ -522,7 +522,7 @@ def _resolve_ast_endpoint(expression, ast, project_constants=None, context=None,
     if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
         return value[1:-1]
 
-    if re.fullmatch(r'[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*', value):
+    if re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*', value):
         if value in project_constants:
             return _resolve_ast_endpoint(project_constants[value], ast, project_constants, context, seen)
         if '.' not in value:
@@ -582,7 +582,7 @@ def _scan_ast_firebase_calls(ast):
             path = '/{id}/'.join(path_parts)
             ops, _ = _ast_chain_operations(
                 invocations, source,
-                {'get', 'set', 'add', 'update', 'delete', 'snapshots'},
+                {'get', 'set', 'add', 'update', 'delete', 'snapshots'}, item.get('context'))
             )
             calls.append({'kind': 'collection', 'target': path,
                           'ops': ops or ['ref'], 'pos': pos, 'group': method == 'collectionGroup'})
@@ -660,7 +660,7 @@ def _scan_ast_supabase_calls(ast):
             target in client_names or target.startswith('Supabase.instance.client')
         ):
             ops, filters = _ast_chain_operations(
-                invocations, source, {'select', 'insert', 'update', 'upsert', 'delete'},
+                invocations, source, {'select', 'insert', 'update', 'upsert', 'delete'}, item.get('context'))
             )
             calls.append({'kind': 'table', 'target': literal, 'ops': ops or ['select'],
                           'pos': pos, 'filters': filters, 'dynamic': False})
@@ -669,7 +669,7 @@ def _scan_ast_supabase_calls(ast):
             ops, _ = _ast_chain_operations(
                 invocations, source,
                 {'upload', 'uploadBinary', 'download', 'remove', 'getPublicUrl',
-                 'createSignedUrl', 'list', 'update', 'move'},
+                 'createSignedUrl', 'list', 'update', 'move'}, item.get('context'))
             )
             calls.append({'kind': 'storage', 'target': literal, 'ops': ops, 'pos': pos})
 
@@ -1556,6 +1556,7 @@ def scan_flutter(root, project_root=None):
 
     file_infos, symbols = [], {}
     ast_results, dart_parser, dart_parser_warning = _run_dart_ast(root, [p for p, _ in files])
+    project_ast_constants = _project_ast_constants(ast_results)
     project_ast_constants = _project_ast_constants(ast_results)
     for path, pkg in files:
         rel = os.path.relpath(path, root).replace('\\', '/')
