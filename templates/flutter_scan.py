@@ -1317,8 +1317,9 @@ def scan_flutter(root, project_root=None):
             tgt = e['to'] if e['to'] in screen_names else (e['to'] + 'Screen' if e['to'] + 'Screen' in screen_names
                                                            else (e['to'] + 'Page' if e['to'] + 'Page' in screen_names else None))
         elif e['kind'] == 'constant':
-            path = route_constants.get(e['to'], e['to']).split('?')[0]
-            r = route_by_path.get(path)
+            resolved = route_constants.get(e['to'], e['to'])
+            path = resolved.split('?')[0]
+            r = route_by_path.get(path) or route_by_name.get(resolved)
         else:
             path = e['to'].split('?')[0]
             r = route_by_name.get(e['to']) if e['kind'] == 'name' else route_by_path.get(path)
