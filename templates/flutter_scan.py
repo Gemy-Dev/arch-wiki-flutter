@@ -235,7 +235,7 @@ def parse_enums(src, nc, st):
         if end < 0:
             continue
         body = nc[brace + 1:end]
-        values = [v.group(1) for v in re.finditer(r'(?:^|,)\s*([A-Za-z_]\w*)\s*(?=,|\()', body)]
+        values = [v.group(1) for v in re.finditer(r'(?:^|,)\s*([A-Za-z_]\w*)\s*(?=,|\(|\})', body)]
         enums.append({'name': m.group(1), 'values': values,
                       'start': m.start(), 'end': end,
                       'line': src.count('\n', 0, m.start()) + 1})
