@@ -505,6 +505,49 @@ def scan_routes(nc, st):
         return p
     for r in routes:
         r['fullPath'] = full(r)
+
+    typed_routes = []
+    for m in re.finditer(r'\bTypedGoRoute<(\w+)>\s*\(', st):
+        op = st.find('(', m.start())
+        end = match_brace(st, op, '(', ')')
+        if end < 0:
+            continue
+        body = nc[op:end]
+        path_match = re.search(r'\bpath\s*:\s*[\'"]([^\'"]*)', body)
+        route_class = m.group(1)
+        target = route_class
+        class_match = re.search(r'\bclass\s+' + re.escape(route_class) + r'\b', st)
+        if class_match:
+            class_open = st.find('{', class_match.end())
+            class_end = match_brace(st, class_open, '{', '}') if class_open >= 0 else -1
+            if class_end > class_open:
+                class_body = nc[class_open:class_end]
+                built = re.search(r'\bbuild\s*\([^)]*\)\s*=>\s*(?:const\s+)?([A-Z]\w+)\s*\(', class_body)
+                if not built:
+                    built = re.search(r'\breturn\s+(?:const\s+)?([A-Z]\w+)\s*\(', class_body)
+                if built:
+                    target = built.group(1)
+        typed_routes.append({'span': (op, end), 'path': path_match.group(1) if path_match else '',
+                             'routeClass': route_class, 'target': target, 'parent': None})
+
+    for route in typed_routes:
+        parents = [p for p in typed_routes if p['span'][0] < route['span'][0]
+                   and p['span'][1] > route['span'][1]]
+        if parents:
+            route['parent'] = max(parents, key=lambda p: p['span'][0])
+
+    def typed_full(route):
+        path = route['path'] or ''
+        if route['parent'] and not path.startswith('/'):
+            base = typed_full(route['parent']).rstrip('/')
+            return f"{base}/{path}" if path else base
+        return path
+
+    for route in typed_routes:
+        full_path = typed_full(route)
+        routes.append({'lib': 'go_router', 'path': route['path'], 'fullPath': full_path,
+                       'name': route['routeClass'], 'target': route['target']})
+
     for m in re.finditer(r'\bAutoRoute\s*\(', st):
         end = match_brace(st, st.find('(', m.start()), '(', ')')
         body = nc[m.start():end]
@@ -542,6 +585,7 @@ NAV_RE = [
                 re.S), 'class'),
     (re.compile(r'\b([A-Z]\w*(?:Page|Screen|View))\.(?:route|go|push)\s*\('), 'class'),
     (re.compile(r'Get\.(?:to|off|offAll)\(\s*\(\s*\)\s*=>\s*(?:const\s+)?([A-Z]\w+)'), 'class'),
+    (re.compile(r'\.(?:go|push|replace)\(\s*(?:const\s+)?([A-Z]\w*Route)\s*\([^)]*\)\.location'), 'class'),
     (re.compile(r'\.(?:push|replace|navigate)\(\s*(?:const\s+)?([A-Z]\w+)Route\s*\('), 'autoroute'),
 ]
 
@@ -1233,7 +1277,11 @@ def scan_flutter(root, project_root=None):
     for e in nav_edges:
         tgt = None
         if e['kind'] == 'class':
-            tgt = e['to'] if e['to'] in screen_names else None
+            if e['to'] in screen_names:
+                tgt = e['to']
+            else:
+                typed_route = route_by_name.get(e['to'])
+                tgt = typed_route.get('target') if typed_route else None
         elif e['kind'] == 'autoroute':
             tgt = e['to'] if e['to'] in screen_names else (e['to'] + 'Screen' if e['to'] + 'Screen' in screen_names
                                                            else (e['to'] + 'Page' if e['to'] + 'Page' in screen_names else None))
