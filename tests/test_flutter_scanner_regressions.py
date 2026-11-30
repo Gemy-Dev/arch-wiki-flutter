@@ -318,3 +318,47 @@ def test_feature_grouping_handles_hybrid_layer_first_directories():
     assert flutter_scan.feature_of('lib/data/auth/repository.dart', True) == 'auth'
     assert flutter_scan.feature_of('lib/data/shared/widgets/date_picker.dart', True) == 'core'
     assert flutter_scan.feature_of('lib/features/profile/data/profile_repository.dart', True) == 'profile'
+
+
+def test_typed_go_router_routes_and_location_navigation_are_detected(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: typed_routes_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n"
+        "  go_router: ^14.0.0\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "routes.dart").write_text(
+        "@TypedGoRoute<HomeRoute>(path: '/home')\n"
+        "class HomeRoute extends GoRouteData {\n"
+        "  @override Widget build(BuildContext context, GoRouterState state) => const HomeScreen();\n"
+        "}\n"
+        "@TypedGoRoute<ProfileRoute>(path: '/profile', routes: [\n"
+        "  TypedGoRoute<SettingsRoute>(path: 'settings'),\n"
+        "])\n"
+        "class ProfileRoute extends GoRouteData {\n"
+        "  @override Widget build(BuildContext context, GoRouterState state) => const ProfileScreen();\n"
+        "}\n"
+        "class SettingsRoute extends GoRouteData {\n"
+        "  @override Widget build(BuildContext context, GoRouterState state) { return const SettingsScreen(); }\n"
+        "}\n"
+        "class DashboardScreen extends StatelessWidget {\n"
+        "  void open() { context.go(const HomeRoute().location); }\n"
+        "}\n"
+        "class HomeScreen extends StatelessWidget {}\n"
+        "class ProfileScreen extends StatelessWidget {}\n"
+        "class SettingsScreen extends StatelessWidget {}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    routes = {route['name']: route for route in data['routes']}
+    screens = {screen['name']: screen for screen in data['screens']}
+
+    assert routes['HomeRoute']['fullPath'] == '/home'
+    assert routes['HomeRoute']['target'] == 'HomeScreen'
+    assert routes['SettingsRoute']['fullPath'] == '/profile/settings'
+    assert screens['DashboardScreen']['navigatesTo'] == ['HomeScreen']
