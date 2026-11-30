@@ -1462,13 +1462,21 @@ def scan_flutter(root, project_root=None):
                     body + state_body
                 ))
                 provider_targets = []
-                for provider in fi['providers']:
-                    if provider['name'] not in consumed_provider_names:
-                        continue
-                    provider_body = fi['nc'][provider['start']:provider['end'] + 1]
-                    created_provider = re.search(r'=>\s*(?:\w+\.)?([A-Z]\w*)\s*\(', provider_body)
-                    target = created_provider.group(1) if created_provider else (provider['generics'][0] if provider['generics'] else None)
-                    if target:
+                for provider_name in consumed_provider_names:
+                    for provider_file in file_infos:
+                        if provider_file['path'] != fi['path'] and provider_file['path'] not in fi['importPaths']:
+                            continue
+                        provider_decl = re.compile(
+                            r'\\b(?:final|const|var|late\\s+final)\\s+' + re.escape(provider_name)
+                            + r'\\s*=\\s*\\w*Provider\\s*<([^>]+)>\\s*\\('
+                        )
+                        provider_match = provider_decl.search(provider_file['st'])
+                        if not provider_match:
+                            continue
+                        provider_close = match_brace(provider_file['st'], provider_match.end() - 1, '(', ')')
+                        provider_body = provider_file['nc'][provider_match.start():provider_close + 1]
+                        created_provider = re.search(r'=>\\s*(?:\\w+\\.)?([A-Z]\\w*)\\s*\\(', provider_body)
+                        target = created_provider.group(1) if created_provider else provider_match.group(1)
                         provider_targets.extend(refs(target, c['name'], fi))
                 matched_bindings = [binding for binding in dependency_bindings
                     if c['name'] in binding.get('wrappedScreens', [])
