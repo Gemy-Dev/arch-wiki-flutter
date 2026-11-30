@@ -132,3 +132,42 @@ def test_signals_redux_and_states_rebuilder_declarations_are_detected(tmp_path):
     assert ('doubled', 'Signals') in detected
     assert ('appStore', 'Redux Store') in detected
     assert ('counter', 'States Rebuilder') in detected
+
+
+def test_common_flutter_state_management_classes_are_classified(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(
+        "name: state_management_app\n"
+        "dependencies:\n"
+        "  flutter:\n"
+        "    sdk: flutter\n"
+        "  flutter_bloc: ^8.0.0\n"
+        "  flutter_riverpod: ^2.0.0\n"
+        "  provider: ^6.0.0\n"
+        "  get: ^4.0.0\n"
+        "  mobx: ^2.0.0\n"
+        "  stacked: ^3.0.0\n",
+        encoding="utf-8",
+    )
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "state.dart").write_text(
+        "class HomeScreen extends StatelessWidget {}\n"
+        "class CounterCubit extends Cubit<int> {}\n"
+        "class CounterBloc extends Bloc<CounterEvent, CounterState> {}\n"
+        "class AppNotifier extends AsyncNotifier<int> {}\n"
+        "class ProfileController extends GetxController {}\n"
+        "class ProfileViewModel extends BaseViewModel {}\n"
+        "class _CounterStore with Store {}\n"
+        "class AppSession extends _$AppSession {}\n",
+        encoding="utf-8",
+    )
+
+    data = flutter_scan.scan_flutter(str(tmp_path))
+    state_kinds = {item['kind'] for item in data['stateHolders']}
+    state_names = {item['name'] for item in data['stateHolders']}
+
+    assert {'Cubit', 'Bloc', 'Notifier (Riverpod)', 'GetX controller',
+            'Stacked ViewModel', 'MobX store', 'Riverpod generator'} <= state_kinds
+    assert {'CounterCubit', 'CounterBloc', 'AppNotifier', 'ProfileController',
+            'ProfileViewModel', '_CounterStore', 'AppSession'} <= state_names
+    assert any(screen['name'] == 'HomeScreen' for screen in data['screens'])
