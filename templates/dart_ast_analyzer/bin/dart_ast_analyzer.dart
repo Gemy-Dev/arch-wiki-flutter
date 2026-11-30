@@ -124,7 +124,6 @@ class _Collector extends RecursiveAstVisitor<void> {
       'arguments': args.map((e) => e.toSource()).toList(),
       'namedArguments': named,
       'destinationConstructors': constructorCollector.constructors,
-      'argumentNodeTypes': args.map((e) => e.runtimeType.toString()).toList(),
       'offset': node.offset,
       'line': _line(node.offset),
       'source': node.toSource(),
