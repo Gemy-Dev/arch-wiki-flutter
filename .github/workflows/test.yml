@@ -76,10 +76,11 @@ jobs:
           python - <<'PY'
           import sys
           from pathlib import Path
-          sys.path.insert(0, str(Path.cwd() / "templates"))
+          repo_root = Path.cwd().parents[1]
+          sys.path.insert(0, str(repo_root / "templates"))
           from flutter_scan import scan_flutter
 
-          fixture = Path.cwd() / "tests/fixtures/flutter_di_ast"
+          fixture = repo_root / "tests/fixtures/flutter_di_ast"
           data = scan_flutter(str(fixture))
           bindings = data["dependencyBindings"]
           assert any(
