@@ -22,6 +22,22 @@ class _ConstructorCollector extends RecursiveAstVisitor<void> {
   }
 
   @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final name = node.methodName.name;
+    if (name.isNotEmpty && name[0].toUpperCase() == name[0]) {
+      constructors.add({'name': name, 'offset': node.offset});
+    }
+    super.visitMethodInvocation(node);
+  }
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    // Ensure route-builder callbacks are walked even when the enclosing
+    // expression visitor does not descend into a closure body.
+    node.body.accept(this);
+  }
+
+  @override
   void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
     // With parse-only analysis, Dart may represent an unprefixed generic
     // constructor-like call (e.g. PageRouteBuilder<T>(...)) as a function
@@ -108,6 +124,7 @@ class _Collector extends RecursiveAstVisitor<void> {
       'arguments': args.map((e) => e.toSource()).toList(),
       'namedArguments': named,
       'destinationConstructors': constructorCollector.constructors,
+      'argumentNodeTypes': args.map((e) => e.runtimeType.toString()).toList(),
       'offset': node.offset,
       'line': _line(node.offset),
       'source': node.toSource(),
