@@ -91,7 +91,7 @@ def parse_pubspec(path):
         elif section in ('dependencies', 'dev_dependencies'):
             if indent <= 2:
                 sub = key
-                inline_flutter_sdk = key == 'flutter' and bool(re.search(r'\\bsdk\\s*:\\s*flutter\\b', val))
+                inline_flutter_sdk = key == 'flutter' and bool(re.search(r'\bsdk\s*:\s*flutter\b', val))
                 out[section][key] = 'sdk' if key == 'flutter' and (not val or inline_flutter_sdk) else (val or 'path/git')
             elif sub and key == 'version' and val:
                 out[section][sub] = val
