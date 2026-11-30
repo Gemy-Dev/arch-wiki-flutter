@@ -57,6 +57,7 @@ class _Collector extends RecursiveAstVisitor<void> {
   final List<String> imports = [];
   final List<Map<String, Object?>> navigation = [];
   final List<Map<String, Object?>> invocations = [];
+  final List<Map<String, Object?>> creations = [];
   final List<Map<String, Object?>> diagnostics = [];
 
   _Collector(this.source);
@@ -105,6 +106,32 @@ class _Collector extends RecursiveAstVisitor<void> {
   }
 
   @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    final namedConstructorTargets = <String, List<Map<String, Object?>>>{};
+    for (final argument in node.argumentList.arguments) {
+      if (argument is NamedExpression) {
+        final collector = _ConstructorCollector();
+        argument.expression.accept(collector);
+        namedConstructorTargets[argument.name.label.name] = collector.constructors;
+      }
+    }
+    creations.add({
+      'name': node.constructorName.type.toSource(),
+      'arguments': node.argumentList.arguments.map((e) => e.toSource()).toList(),
+      'namedArguments': {
+        for (final argument in node.argumentList.arguments)
+          if (argument is NamedExpression)
+            argument.name.label.name: argument.expression.toSource(),
+      },
+      'namedConstructorTargets': namedConstructorTargets,
+      'offset': node.offset,
+      'line': _line(node.offset),
+      'source': node.toSource(),
+    });
+    super.visitInstanceCreationExpression(node);
+  }
+
+  @override
   void visitMethodInvocation(MethodInvocation node) {
     final method = node.methodName.name;
     final args = node.argumentList.arguments;
@@ -115,8 +142,14 @@ class _Collector extends RecursiveAstVisitor<void> {
       }
     }
     final constructorCollector = _ConstructorCollector();
+    final namedConstructorTargets = <String, List<Map<String, Object?>>>{};
     for (final arg in args) {
       arg.accept(constructorCollector);
+      if (arg is NamedExpression) {
+        final collector = _ConstructorCollector();
+        arg.expression.accept(collector);
+        namedConstructorTargets[arg.name.label.name] = collector.constructors;
+      }
     }
     final invocation = <String, Object?>{
       'method': method,
@@ -124,6 +157,7 @@ class _Collector extends RecursiveAstVisitor<void> {
       'arguments': args.map((e) => e.toSource()).toList(),
       'namedArguments': named,
       'destinationConstructors': constructorCollector.constructors,
+      'namedConstructorTargets': namedConstructorTargets,
       'offset': node.offset,
       'line': _line(node.offset),
       'source': node.toSource(),
@@ -168,6 +202,7 @@ Future<void> main(List<String> args) async {
         'imports': collector.imports,
         'navigation': collector.navigation,
         'invocations': collector.invocations,
+        'creations': collector.creations,
         'parseErrors': parsed.errors.map((e) => {
           'message': e.message,
           'line': e.offset < 0 ? 0 : source.substring(0, e.offset.clamp(0, source.length)).split('\n').length,
